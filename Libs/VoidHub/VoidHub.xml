@@ -3,6 +3,7 @@
          One TOC line per addon: Libs\VoidHub\VoidHub.xml. Kit.lua first: it decides which copy runs. -->
     <Script file="Kit.lua"/>
     <Script file="Window.lua"/>
+    <Script file="Pages\Legacy.lua"/>
     <Script file="Pages\Quests.lua"/>
     <Script file="Pages\Layers.lua"/>
     <Script file="Pages\Travel.lua"/>
@@ -11,6 +12,7 @@
     <Script file="Pages\Combat.lua"/>
     <Script file="Pages\Dungeons.lua"/>
     <Script file="Pages\PvP.lua"/>
+    <Script file="Pages\Honor.lua"/>
     <Script file="Pages\Other.lua"/>
     <Script file="Pages\Seq.lua"/>
     <Script file="Pages\Start.lua"/>

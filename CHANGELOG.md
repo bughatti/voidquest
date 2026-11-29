@@ -1,5 +1,9 @@
 # VoidQuest Changelog
 
+## 0.3.53 — 2026-11-29
+
+- **New: Legacy points page (WoW Forever).** Open the VoidHub window (right-click the VoidHub minimap button, or /vhub) and go to Quests > **Legacy**. It shows your Legacy points (earned on your account, what this character can use, unspent). Click the perks you want and it lists the order to buy them in, with any points a perk needs spent first. Under that, the quickest open challenges for you, easiest first: the dungeons you still need (click for the way there), class levels on your alts, professions (on a character that has them), Field of Honor weeks, ranks, reputations and raids. Times are a rough guide.
+
 ## 0.3.52 — 2026-11-27
 
 - **Fixed: lag in battlegrounds.** Inside a battleground or arena the quest guide kept redrawing on every battleground event, though it has nothing to guide there (in Alterac Valley it was half of all addon work, with hitches up to 60 ms). It now keeps its last picture until you leave, then redraws once. About 11 times less work in Alterac Valley.

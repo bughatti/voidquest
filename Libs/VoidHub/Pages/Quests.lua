@@ -718,6 +718,8 @@ ns.RegisterPage("VoidQuest", {
         { key = "book", label = "Quest Book", build = Build },
         { key = "zone", label = "Zone quests", build = ZoneBuild },
         { key = "route", label = "Route", build = RouteBuild },
+        -- Legacy points + the quickest way to the perks you want (Pages/Legacy.lua, VoidQuest/Legacy.lua; 2026-11-28)
+        { key = "legacy", label = "Legacy", build = function(host) return ns.LegacyBuild(host) end },
         { key = "settings", label = "Settings", build = SettingsBuild },
     },
 })
