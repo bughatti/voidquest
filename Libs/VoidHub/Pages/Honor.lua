@@ -379,16 +379,29 @@ local function ItemName(e)
     if C_Item.RequestLoadItemDataByID and not C_Item.GetItemNameByID(e.id) then C_Item.RequestLoadItemDataByID(e.id) end
     return (c and c.hex or "|cffffffff") .. name .. "|r" .. (e.owned and (K.GREY .. "  (owned)|r") or "")
 end
+-- copper as "200g", "1g 50s", "75s 20c"
+local function Money(c)
+    c = math.floor(c or 0)
+    local g, s, k = math.floor(c / 10000), math.floor(c % 10000 / 100), c % 100
+    local t = {}
+    if g > 0 then t[#t + 1] = tostring(g):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", "") .. "g" end
+    if s > 0 then t[#t + 1] = s .. "s" end
+    if k > 0 or #t == 0 then t[#t + 1] = k .. "c" end
+    return table.concat(t, " ")
+end
+-- Honor and / or gold (a PvP vendor can sell for gold behind a reputation: Jekyll Flandring, 2026-11-30), then marks
 local function Cost(H, e)
-    local s = GOLD .. H.Num(e.honor) .. " Honor|r"
-    for _, o in ipairs(e.other or {}) do s = s .. (" + %d %s"):format(o.value or 0, o.name or "?") end
-    return s
+    local parts = {}
+    if (e.honor or 0) > 0 or not ((e.gold or 0) > 0 or e.other) then parts[1] = GOLD .. H.Num(e.honor or 0) .. " Honor|r" end
+    if (e.gold or 0) > 0 then parts[#parts + 1] = GOLD .. Money(e.gold) .. "|r" end
+    for _, o in ipairs(e.other or {}) do parts[#parts + 1] = ("%d %s"):format(o.value or 0, o.name or "?") end
+    return table.concat(parts, " + ")
 end
 
 local function ShopBuild(host)
     return ListPanel(host, function(H)
         local s = H.Shop()
-        return CYAN .. "Honor shop|r  " .. K.GREY .. "PvP vendors' items your class can use, by what your Honor buys|r\n"
+        return CYAN .. "Honor shop|r  " .. K.GREY .. "PvP vendors' items your class can use, by what your Honor (and gold) buys|r\n"
             .. ("You have %s%s Honor|r  " .. K.GREY .. "\194\183  prices from %d vendor%s you've opened|r"):format(GOLD, H.Num(s.have), s.vendors, s.vendors == 1 and "" or "s")
     end, function(H)
         local s = H.Shop()
@@ -406,6 +419,7 @@ local function ShopBuild(host)
             for _, e in ipairs(s.save) do
                 local need = {}
                 if e.more > 0 then need[1] = H.Num(e.more) .. " more Honor" end
+                if (e.moreGold or 0) > 0 then need[#need + 1] = Money(e.moreGold) .. " more" end
                 for _, s2 in ipairs(e.short or {}) do need[#need + 1] = s2 end
                 out[#out + 1] = { t = e.slot, a = ItemName(e), b = Cost(H, e) .. "  |cffff9944" .. table.concat(need, ", ") .. "|r", itemID = e.id,
                     tip = e.vendor .. (e.where and e.where ~= "" and (", " .. e.where) or "") }

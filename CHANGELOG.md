@@ -1,5 +1,10 @@
 # VoidQuest Changelog
 
+## 0.3.55 — 2026-11-30
+
+- **Quest Book:** during a search that lists dungeon drops it redraws only when a drop name it's waiting for arrives, and a quest that fails to load no longer redraws it.
+- **VoidHub window (WoW Forever): no more redrawing over and over.** Its pages redraw only when something they're waiting for arrives. The Quest Book page used to redraw whenever any item loaded anywhere in the game (tooltips, the Auction House), and the gear upgrade pages could redraw every second with a short pause.
+
 ## 0.3.54 — 2026-11-29
 
 - **VoidHub window, Start page:** the weather where you are, next to your zone, with an animated sky behind your name: rain, snow, a sandstorm, the sun by day, or the moon and stars on a clear night.

@@ -64,14 +64,21 @@ local function GearBuild(kind)
         end, function(r, l) r.text:SetText(l.text or "") end)
         P.list:SetPoint("TOPLEFT", P.note, "BOTTOMLEFT", -6, -10); P.list:SetPoint("BOTTOMRIGHT", -12, 10)
         P:SetScript("OnShow", GearRender)
-        -- item data arriving / gear or level changing: redraw while it's open (batched; none while closed)
+        -- item / quest data arriving, gear or level changing: redraw while it's open (at most once a second; none while
+        -- closed). Data events only for what VoidGear's list waits on (H.Wants): any item or quest loading anywhere in
+        -- the game used to redraw it, once a second with a reward that never loads (the user, 2026-11-30).
         local queued
-        K.LiveEvents(P, { "GET_ITEM_INFO_RECEIVED", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP", "QUEST_TURNED_IN", "QUEST_DATA_LOAD_RESULT" }, function(e)
-            if queued then return end
+        K.LiveEvents(P, { "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT", "PLAYER_EQUIPMENT_CHANGED", "PLAYER_LEVEL_UP",
+            "QUEST_TURNED_IN", "QUEST_DATA_LOAD_RESULT" }, function(e, a1, a2)
             local H = GH()
-            if e == "GET_ITEM_INFO_RECEIVED" and not (H and H.Loading()) then return end
+            if H and H.Wants then
+                if not H.Wants(e, a1, a2) then return end   -- before the queued check: a failure is always recorded
+            elseif (e == "GET_ITEM_INFO_RECEIVED" or e == "ITEM_DATA_LOAD_RESULT") and not (H and H.Loading()) then
+                return   -- an older VoidGear without Wants
+            end
+            if queued then return end
             queued = true
-            C_Timer.After(0.6, function() queued = false; if P:IsVisible() then GearRender(P) end end)
+            C_Timer.After(1, function() queued = false; if P:IsVisible() then GearRender(P) end end)
         end, 0)
         gearPanels[#gearPanels + 1] = P
         return P

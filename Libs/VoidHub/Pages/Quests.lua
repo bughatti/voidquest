@@ -28,6 +28,7 @@ local STATUS_TEXT = { done = "|cff66ff66done|r", log = "|cffffd200in your log|r"
 
 -- the page's own view (separate from the old book's, so using one never changes the other)
 local V = { cat = "summary", query = nil, filter = "all" }
+local dropsShown = false   -- the last drawing listed dungeon drops (their names can arrive late)
 local P   -- the panel
 
 local function usable() return not (VQ() and VQ().Get and VQ():Get("bookUsableOnly") == false) end
@@ -259,10 +260,12 @@ local function Render(resetScroll)
         end
     end
     local nQuests, nDrops = #shown, 0
+    dropsShown = false
     if dl then
         local ds = {}
         for _, d in ipairs(dl) do if V.filter == "all" or d.status == V.filter then ds[#ds + 1] = d end end
         nDrops = #ds
+        dropsShown = nDrops > 0
         if nDrops > 0 then
             H.SortDrops(ds)
             shown[#shown + 1] = { header = ("Dungeon drops (%d)  |cff888888click one for the way to the dungeon|r"):format(nDrops) }
@@ -330,22 +333,31 @@ local pending
 local function Redraw()
     if pending or not (P and P:IsVisible()) then return end
     pending = true
-    C_Timer.After(0.5, function() pending = nil; Render() end)
+    C_Timer.After(1, function() pending = nil; Render() end)
 end
 local QUEST_EVENTS = { "QUEST_DATA_LOAD_RESULT", "QUEST_TURNED_IN", "QUEST_ACCEPTED", "QUEST_REMOVED", "PLAYER_LEVEL_UP",
     "QUEST_LOG_UPDATE", "GET_ITEM_INFO_RECEIVED" }
 local stale
 -- only while the Book page is open (K.LiveEvents); closed, it's marked stale and catches up on show
-local function onQuestEvent(e, qid)
+local function onQuestEvent(e, qid, ok)
     local H = HB()
     if not (H and P) then return end
     if e == "QUEST_DATA_LOAD_RESULT" then
+        if ok == false then return end   -- a failed load changes nothing on screen (2026-11-30)
         local _, byId = H.All()
         local x = qid and byId[qid]
         if x then x.status = nil; Redraw() end
         return
     end
-    if e == "QUEST_LOG_UPDATE" or e == "GET_ITEM_INFO_RECEIVED" then Redraw() return end
+    -- item data: only while a search lists dungeon drops (their names come late), like the Quest Book window. Any item
+    -- loading anywhere in the game (tooltips, the Auction House) used to redraw the whole Book (the user, 2026-11-30)
+    if e == "GET_ITEM_INFO_RECEIVED" then
+        -- and only for a drop name the Book is waiting on (H.DropArrived; an older VoidQuest: any, as before)
+        local waited = (not H.DropArrived) or H.DropArrived(qid, ok)
+        if waited and V.query and dropsShown then Redraw() end
+        return
+    end
+    if e == "QUEST_LOG_UPDATE" then Redraw() return end
     if P:IsVisible() then
         for _, x in ipairs((H.All())) do x.status = nil end
         Redraw()

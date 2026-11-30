@@ -14,7 +14,7 @@ if (select(4, GetBuildInfo()) or 0) >= 100000 then
     if _G.VoidHubWin then _G.VoidHubWin.skip = true end   -- this copy's other files skip too (Codex 11-25)
     return
 end
-local VERSION = 2   -- 2 (2026-11-29): the Legacy tab (VoidQuest 0.3.53) must win over older copies loaded first
+local VERSION = 4   -- 4 (2026-11-30): pages redraw only for data they wait on; 3: Honor shop gold prices (VoidHonor 0.3.4); 2: the Legacy tab
 local cur = _G.VoidHubWin
 if cur and (cur.version or 0) >= VERSION then cur.skip = true return end
 _G.VoidHubWin = { version = VERSION, host = hostAddon, skip = false,

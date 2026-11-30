@@ -243,6 +243,14 @@ end
 ----------------------------------------------------------------------
 local RED = 5      -- this many levels over you = "later" (quests and drops)
 local drops        -- built on the first search
+-- drop names asked for and not in yet (2026-11-30, Sol): only one of these arriving redraws a search, not any item
+-- loading anywhere in the game; a failed one is just dropped
+local dropWait = {}
+local function DropArrived(id, ok)
+    if type(id) ~= "number" or not dropWait[id] then return false end
+    if ok == false then dropWait[id] = nil; return false end
+    return true   -- stays waited on until DropInfo has its name (the window and the hub page both hear this)
+end
 local function VD()
     local J = _G.VoidDungeon
     return J and J.DropIndex and J.LootInfo and J or nil
@@ -288,6 +296,7 @@ local function DropInfo(d)
     if J then name, q, il, rl = J:LootInfo(d.item) end
     if not name and not d.asked and C_Item.RequestLoadItemDataByID then
         d.asked = true
+        dropWait[d.item] = true
         pcall(C_Item.RequestLoadItemDataByID, d.item)   -- Forever's own new items: the game names them
     end
     d.q, d.il, d.rl = q, il, rl
@@ -299,6 +308,7 @@ local function DropInfo(d)
         d.keep = (q ~= nil and q >= 2) or classID == 9 or (q == nil and (classID == 2 or classID == 4))
     end
     if name then
+        dropWait[d.item] = nil
         d.name = name
         d.text = ItemWords(d.item, q) .. " " .. Norm(name) .. " " .. d.where
     end
@@ -1115,16 +1125,17 @@ local function Redraw()
     pending = true
     C_Timer.After(0.5, function() pending = nil; Render() end)
 end
-ev:SetScript("OnEvent", function(_, e, qid)
+ev:SetScript("OnEvent", function(_, e, qid, ok)
     if not all then return end
     if e == "QUEST_DATA_LOAD_RESULT" then
+        if ok == false then return end   -- a failed load changes nothing on screen (2026-11-30)
         local x = qid and byId and byId[qid]
         if x then x.status = nil; Redraw() end
         return
     end
     if e == "QUEST_LOG_UPDATE" then Redraw() return end   -- readiness is read live when drawn
     if e == "GET_ITEM_INFO_RECEIVED" then   -- a drop the game just named (Forever's own new items)
-        if B.query and drops then Redraw() end
+        if DropArrived(qid, ok) and B.query and drops then Redraw() end
         return
     end
     -- accepted / turned in / abandoned / level: every status may change
@@ -1160,6 +1171,8 @@ B.Hub = {
     end,
     Counts = Counts, Classify = Classify, SortList = SortList, DropStatus = DropStatus, SortDrops = SortDrops,
     Terms = Terms, BagKind = BAG_KIND, ItemLinkOf = ItemLinkOf,
+    -- (itemID, ok) -> a drop name the Book waits on arrived? Each id once. Shared with the window's own handler.
+    DropArrived = function(id, ok) return DropArrived(id, ok) end,
     KALIMDOR = KALIMDOR, EASTERN = EASTERN,
 }
 
