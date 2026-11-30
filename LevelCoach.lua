@@ -575,7 +575,8 @@ end
 -- Draw the strip into the guide panel `f`, `top` px below the title row. Returns the
 -- height used (0 = hidden: max level, or switched off with the panel's Level button).
 function mod:RenderStrip(f, top)
-    local s = self:Current()
+    -- Fast level on: the path is the only guide in the box (FastLevel.lua)
+    local s = not (VQ.FastLevel and VQ.FastLevel:On()) and self:Current() or nil
     local c = f.coach
     if not s then
         if c then c:Hide() end

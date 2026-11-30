@@ -235,10 +235,9 @@ function VN.BuildCore()
             if o then C:SetOwner(o) else C:Guard() end
             -- the list's owner flag can be stale: not sure who owns it? ask the game (its answer comes back as
             -- a CHANNEL_OWNER notice, see the notice handler), at most once a minute
-            if not C.ownerSure and DisplayChannelOwner and time() - (C.askedOwner or 0) >= 60 then
-                C.askedOwner = time()
-                pcall(DisplayChannelOwner, C.channel)
-            end
+            -- (it used to ask the game with DisplayChannelOwner here: that's a protected call on WoW Forever, blocked
+            -- every time from addon code -- BugGrabber "AddOn tried to call the protected function", 2026-11-28 -- so
+            -- the answer never came; the owner is learned from the list and the notices instead)
             C:ReadySuccessor()
         else
             C:Guard()

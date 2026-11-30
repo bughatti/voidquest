@@ -789,6 +789,7 @@ end
 -- ever removes OUR pin, never a waypoint the user set by hand in another addon/map.
 function mod:SetOurWaypoint(m, x, y, qid)
     if not (C_Map and C_Map.SetUserWaypoint and UiMapPoint) then return false end
+    if self._trackPending then self._pinRefused = true; return false end   -- (see OwnTrack)
     -- a map that takes no pin: move the spot to a parent map that does (PinnableSpot)
     m, x, y = self:PinnableSpot(m, x, y)
     if not m then self:ClearOurWaypoint(); return false end
@@ -893,6 +894,8 @@ function mod:NoteOurTrack()
     self._ourQuest = C_SuperTrack and safe(C_SuperTrack.GetSuperTrackedQuestID)
 end
 function mod:OwnTrack(fn, ...)
+    -- (not while someone else's pick waits to be classified, one frame: it would be overwritten unseen, Sol)
+    if self._trackPending then self._pinRefused = true; return false end
     self._settingTrack = true
     local ok = pcall(fn, ...)
     self._settingTrack = nil
@@ -900,12 +903,42 @@ function mod:OwnTrack(fn, ...)
     return ok
 end
 
-function mod:OnTrackChanged()
+-- what the arrow logic decided, kept for reading after a /reload (VoidQuestCharDB.trackLog, last 30)
+local function TrackNote(what, q)
+    VoidQuestCharDB = VoidQuestCharDB or {}
+    local lg = VoidQuestCharDB.trackLog or {}
+    lg[#lg + 1] = ("%s %s %s"):format(date("%H:%M:%S"), what, tostring(q or "-"))
+    while #lg > 30 do table.remove(lg, 1) end
+    VoidQuestCharDB.trackLog = lg
+end
+
+function mod:OnTrackChanged(deferred)
     if self._settingTrack then return end             -- fired inside our own call
     if not self._ourTrack then return end             -- before our first pin: login restores
     local qType = Enum and Enum.SuperTrackingType and Enum.SuperTrackingType.Quest or 0
     local anything = C_SuperTrack and safe(C_SuperTrack.IsSuperTrackingAnything)
     local t = anything and safe(C_SuperTrack.GetHighestPrioritySuperTrackingType)
+    -- a quest tracked by someone else: decide on the next frame. The game auto-tracks a quest you just accepted from
+    -- inside ITS OWN QUEST_ACCEPTED handler (Blizzard_QuestSuperTracking -> QuestUtil.CheckAutoSuperTrackQuest), which
+    -- runs before ours: this event came first, the accept looked 'old', and the game's pick was taken for yours (the
+    -- user, 2026-11-27: took Samophlange, the arrow went up north and stayed until a /reload)
+    if not deferred and t == qType and not self._manual and C_Timer and C_Timer.After then
+        if self._trackPending then return end   -- (one check per frame is enough)
+        self._trackPending = true
+        C_Timer.After(0, function()
+            self._trackPending = nil
+            self:OnTrackChanged(true)
+            -- a pin of ours held back meanwhile: put it in now, unless the pick turned out to be yours
+            if self._pinRefused then
+                self._pinRefused = nil
+                if not self._manual then
+                    self._lastStep = nil
+                    if self.Refresh then self:Refresh() end
+                end
+            end
+        end)
+        return
+    end
     if self._manual then
         -- release when the held target is gone (reached or cleared): nothing tracked, or
         -- only OUR old quest is left under a held map pin / waypoint (the game keeps it).
@@ -922,12 +955,25 @@ function mod:OnTrackChanged()
     end
     if TrackState() == self._ourTrack then return end -- our own change
     if not anything then self._ourTrack = TrackState(); return end
-    -- the game re-targets a quest by itself around turn-ins / accepts: not a manual pick
-    if t == qType and self._questEventAt and GetTime() - self._questEventAt < 2 then
+    -- the game tracks a quest by itself only when you accept it (Blizzard_QuestSuperTracking: OnQuestAccepted ->
+    -- CheckAutoSuperTrackQuest; a turn-in only CLEARS it): that one quest, just accepted, isn't a manual pick. Any
+    -- other quest tracked in those 2 s is yours (Sol, 2026-11-27)
+    local stq = t == qType and safe(C_SuperTrack.GetSuperTrackedQuestID)
+    if t == qType and self._questEventAt and GetTime() - self._questEventAt < 2 and stq and stq == self._acceptedQ then
         self._ourTrack = TrackState()
+        -- and the arrow goes back to the guide's step on the next refresh: accepting Smart Drinks let the game point it
+        -- at the quest's objective, while the dungeon plan's next stop was a giver 70 yd away (the user, 2026-11-26:
+        -- "i grabbed smart drinks, then it imediately told me to go complete smart drinks"). Only when the game tracked
+        -- the quest just accepted: another quest picked within those 2 s is the player's (Sol review)
+        self._lastStep = nil
+        TrackNote("game-auto-track->guide", stq)
+        if self.Refresh then self:Refresh() end   -- (now, not on the next event)
         return
     end
-    if self:ArrowOn() then   -- with the arrow off it's left alone anyway
+    TrackNote("manual-hold", t == qType and safe(C_SuperTrack.GetSuperTrackedQuestID) or ("type" .. tostring(t)))
+    -- the game pointing you at your corpse isn't "your own pin": held all the same, quietly (it clears when you're back)
+    local corpse = Enum and Enum.SuperTrackingType and t == Enum.SuperTrackingType.Corpse
+    if self:ArrowOn() and not corpse then   -- with the arrow off it's left alone anyway
         VQ:Print("you set your own pin -- I'll leave the arrow alone until you reach or clear it. Click a line on my panel to go back to my steps.")
     end
     self._manual, self._heldType = true, t
@@ -2286,6 +2332,13 @@ function mod:CampaignHere(g)
 end
 
 function mod:ResolveRaw()
+    -- Fast level (FastLevel.lua): the leveling path's step replaces the zone guide's, so the box never shows two
+    -- sets of instructions (the user, 2026-11-26)
+    -- (a dungeon plan from VoidDungeon's Plan button takes the box with Fast level off too)
+    if VQ.FastLevel and (VQ.FastLevel:On() or VQ.FastLevel:DungeonPlan()) then
+        local fg, fstep = VQ.FastLevel:Step()
+        if fg then return { g = fg, primary = fstep, density = self:Density(), isZone = true } end
+    end
     local g = self:Compute()
     -- A followed ZONE GUIDE takes over the panel (like picking a guide) -- unless the
     -- campaign has a step here: the campaign is the main story and comes first. Before, a
@@ -2742,6 +2795,24 @@ function mod:EnsurePanel()
             GameTooltip:Show()
         end)
         f.routeBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        -- Fast level (FastLevel.lua): the 1-60 path in the box; lit while it's on
+        if VQ.FastLevel then
+            f.fastBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+            f.fastBtn:SetSize(40, 16); f.fastBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -6)   -- the title line's free right end: the footer row is full (it hung off the panel there)
+            f.fastBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            f.fastBtn:SetNormalFontObject(GameFontNormalSmall); f.fastBtn:SetHighlightFontObject(GameFontHighlightSmall)
+            f.fastBtn:SetFrameLevel(f:GetFrameLevel() + 20)   -- above the panel's own frames: nothing may take its click
+            local function paint()   -- green while on (a colour code: the header fit swaps font objects)
+                f.fastBtn:SetText(VQ.FastLevel:On() and "|cff55ff55Fast|r" or "Fast")
+            end
+            paint()
+            f.fastBtn:SetScript("OnClick", function(s, button)
+                if button == "RightButton" then VQ.FastLevel:Menu(s) return end
+                VQ.FastLevel:Set(not VQ.FastLevel:On()); paint()
+            end)
+            f.fastBtn:SetScript("OnEnter", function(s) VQ.FastLevel:Tooltip(s) end)
+            f.fastBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
     end
 
     -- (2026-11-10: no Share button any more; each quest line has a small "S" in a group, see
@@ -4410,7 +4481,7 @@ local FOOTER_BTNS = { { "densityBtn", 42 }, { "pickBtn", 42 }, { "zoneBtn", 46 }
 function mod:FitHeader(f)
     f = f or self.frame   -- the build passes its panel: self.frame isn't set yet then
     if not (f and f.densityBtn) then return end
-    f.camp:SetWidth(PW() - 24)
+    f.camp:SetWidth(PW() - 24 - (f.fastBtn and 46 or 0))   -- the title stops short of the Fast button
     f.camp:SetAlpha(1)
     local btns, sum = {}, 0   -- { button, natural width }, right to left
     for _, e in ipairs(FOOTER_BTNS) do
@@ -4523,6 +4594,8 @@ function mod:Refresh()
         end
     end
     self:ApplyBlizzTracker()   -- keep the Blizzard tracker in its chosen show/hide state
+    -- the Fast button always shows the real state (built before the saved settings load, it showed "off" while on)
+    if f.fastBtn and VQ.FastLevel then f.fastBtn:SetText(VQ.FastLevel:On() and "|cff55ff55Fast|r" or "Fast") end
     if VoidQuestDB and VoidQuestDB.guideHidden then self:ClearOurWaypoint(); PanelShown(f, false); return end
     local popH = self:RenderPopups(f)   -- auto-quest offer/turn-in alerts, above everything
     -- Leveling Coach strip (below max level): the next thing to do, then the usual content
@@ -4812,7 +4885,12 @@ function mod:Refresh()
             self:Waypoint(step, g.ql)   -- re-fires on objective->turn-in transition too
         end
     else
-        if r.g and r.g.lockedNoData then
+        if r.g and r.g.fastText then
+            -- a Fast level grind or dungeon step: no quest to box, its text and its pin
+            f.step:SetText(r.g.fastText); f.obj:SetText(r.g.fastObj or ""); f.obj:Show()
+        elseif r.g and r.g.fast then
+            f.step:SetText("|cff888888Nothing to do on the path right now: the next step opens with a level or an earlier quest.|r"); f.obj:SetText("")
+        elseif r.g and r.g.lockedNoData then
             f.step:SetText("|cffffd200No pickup found for this campaign yet|r")
             f.obj:SetText("|cff888888Travel toward its zone / check after weekly unlocks -- I'll grab it when it appears.|r")
         elseif r.density == "min" and r.campaignGated then
@@ -4823,9 +4901,17 @@ function mod:Refresh()
         end
         -- nothing to guide to -> no stale pin (but keep one you clicked on an extra line,
         -- e.g. "Pick up first"; it clears itself once that quest is picked up)
-        if not self._sidePin then self:ClearOurWaypoint() end
+        local fp = r.g and r.g.fastPin
+        if fp and fp.m and self:ArrowOn() and not self._manual and not (IsInInstance and IsInInstance()) then
+            if self._lastStep ~= "fast:" .. fp.key then   -- pin the grind camp / dungeon entrance once per step
+                self._lastStep = "fast:" .. fp.key
+                self:SetOurWaypoint(fp.m, fp.x, fp.y)
+            end
+        else
+            if not self._sidePin then self:ClearOurWaypoint() end
+            self._lastStep = nil
+        end
         if VQ.Ring then VQ.Ring:Set(nil) end
-        self._lastStep = nil
         -- no step, but an unpicked activity quest still matters (Codex review)
         local meta = self:MetaOffer()
         if meta then
@@ -5306,6 +5392,7 @@ do
             for q, t in pairs(acc) do if now - t > 900 then acc[q] = nil end end
             acc[arg1] = now   -- shows first on the quest lines for a while (survives /reload)
             VoidQuestCharDB.acceptedAt = acc
+            VQ.Guide._acceptedQ = arg1   -- the game's auto-track of it isn't the player's pick (OnTrackChanged)
         end
         -- starting a world quest an unpicked activity quest would have counted
         if VQ.Guide and event == "QUEST_ACCEPTED" and arg1 and C_QuestLog.IsWorldQuest

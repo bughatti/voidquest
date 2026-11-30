@@ -50,6 +50,169 @@ local function big(n)
     return tostring(n)
 end
 
+-- the weather where you stand: C_Weather.GetCurrentWeather() (new in 12.1.5: type 0 clear, 1 rain, 2 snow,
+-- 3 sandstorm, 4 other). Only the game's word: the intensity's scale isn't known yet, so no "light" / "heavy".
+-- Nothing at all on a client without the API, or when the game hides the value.
+local WEATHER = {
+    [0] = "|cffffe080Clear skies|r", [1] = "|cff6fb7ffRain|r", [2] = "|cffe6f2ffSnow|r",
+    [3] = "|cffd9b070Sandstorm|r", [4] = "|cffb0a0d0Odd weather|r",
+}
+local function weatherType()
+    local W = C_Weather
+    if not (W and W.GetCurrentWeather) then return nil end
+    local ok, info = pcall(W.GetCurrentWeather)
+    if not ok or type(info) ~= "table" then return nil end
+    local t = info.type
+    if t == nil or (issecretvalue and issecretvalue(t)) or not WEATHER[t] then return nil end
+    return t
+end
+local function weatherText()
+    local t = weatherType()
+    return t and WEATHER[t]
+end
+
+----------------------------------------------------------------------
+-- the weather, drawn behind the header (the user, 2026-11-29: "a background that is actually seeable ... i dont
+-- want it to eat memory ... even better if it was animated"). Small greyscale tiles on black (VoidHub/Weather/,
+-- 9 KB each, made by tools/cmd/weather-art), shown with ADD blending (black = see-through), tinted, and moved by
+-- the game's own animations: no Lua runs per frame, and nothing plays unless the Start page is open.
+-- Each layer: file, tile size, the move per loop in tiles (right, down), seconds per loop, alpha, tint.
+----------------------------------------------------------------------
+local SKY = {
+    [1] = { shade = { 0.05, 0.09, 0.16, 0.45 }, layers = {   -- rain: falls 1 across for 4 down, like the streaks
+        { "rain-far", 128, 1, 4, 1.9, 0.40, 0.65, 0.78, 1.00 },
+        { "rain-near", 128, 1, 4, 1.15, 0.60, 0.75, 0.85, 1.00 } } },
+    [2] = { shade = { 0.55, 0.65, 0.80, 0.10 }, layers = {   -- snow: drifts down slowly
+        { "snow-far", 128, 1, 2, 16, 0.55, 0.85, 0.90, 1.00 },
+        { "snow-near", 128, 1, 2, 9, 0.85, 1.00, 1.00, 1.00 } } },
+    [3] = { shade = { 0.35, 0.22, 0.08, 0.30 }, layers = {   -- sandstorm: blows across, right to left
+        { "sand", 128, -2, 0, 7, 0.45, 0.80, 0.60, 0.35, true },
+        { "sand", 128, -2, 0, 3.2, 0.60, 1.00, 0.78, 0.45 } } },
+    [4] = { shade = { 0.18, 0.08, 0.25, 0.30 }, layers = {   -- odd weather: a slow violet haze
+        { "sand", 128, -1, 0, 12, 0.40, 0.65, 0.45, 0.95, true },
+        { "sand", 128, -1, 0, 7, 0.35, 0.80, 0.55, 1.00 } } },
+}
+local function night()
+    local ok, h = pcall(GetGameTime)
+    return ok and h and (h >= 20 or h < 6)
+end
+local function BuildSky(H)
+    local base = H:GetFrameLevel() or 1
+    -- the sky sits over the header's background and under everything on it; it clips what scrolls past its edges
+    local sky = CreateFrame("Frame", nil, H)
+    sky:SetPoint("TOPLEFT", 1, -1); sky:SetPoint("BOTTOMRIGHT", -1, 1)
+    sky:SetFrameLevel(base + 1)
+    if sky.SetClipsChildren then sky:SetClipsChildren(true) end
+    sky.inner = CreateFrame("Frame", nil, sky)
+    sky.inner:SetAllPoints()
+    sky.shade = sky.inner:CreateTexture(nil, "BACKGROUND")
+    sky.shade:SetAllPoints(sky)
+    sky.shade:Hide()
+    sky.layers, sky.kind = {}, nil
+    -- the sun (or the moon at night): a glow that breathes and rays that turn
+    sky.glow = sky.inner:CreateTexture(nil, "ARTWORK", nil, 1)
+    sky.glow:SetTexture(ns.path .. "Weather\\glow"); sky.glow:SetBlendMode("ADD")
+    sky.glowAG = sky.glow:CreateAnimationGroup(); sky.glowAG:SetLooping("BOUNCE")
+    local ga = sky.glowAG:CreateAnimation("Alpha"); ga:SetFromAlpha(0.55); ga:SetToAlpha(0.95); ga:SetDuration(3.5); ga:SetSmoothing("IN_OUT")
+    sky.rays = sky.inner:CreateTexture(nil, "ARTWORK", nil, 0)
+    sky.rays:SetTexture(ns.path .. "Weather\\rays"); sky.rays:SetBlendMode("ADD")
+    sky.raysAG = sky.rays:CreateAnimationGroup(); sky.raysAG:SetLooping("REPEAT")
+    local ra = sky.raysAG:CreateAnimation("Rotation"); ra:SetDegrees(-360); ra:SetDuration(120)
+    sky.glow:Hide(); sky.rays:Hide()
+    -- a clear night: two fields of stars (the small snowflake tile, still) that twinkle out of step
+    sky.stars = {}
+    for i, sp in ipairs({ { 0.25, 0.85, 2.6 }, { 0.15, 0.70, 3.9 } }) do
+        local s = sky.inner:CreateTexture(nil, "ARTWORK", nil, 0)
+        s:SetTexture(ns.path .. "Weather\\snow-far", "REPEAT", "REPEAT"); s:SetBlendMode("ADD")
+        s:SetAllPoints(sky)
+        s:SetVertexColor(0.80, 0.86, 1.0)
+        s.ag = s:CreateAnimationGroup(); s.ag:SetLooping("BOUNCE")
+        local a = s.ag:CreateAnimation("Alpha"); a:SetFromAlpha(sp[1]); a:SetToAlpha(sp[2]); a:SetDuration(sp[3]); a:SetSmoothing("IN_OUT")
+        s.flip = i == 2
+        s:Hide()
+        sky.stars[i] = s
+    end
+    -- what's drawn on the header goes in front of the sky
+    local front = CreateFrame("Frame", nil, H)
+    front:SetAllPoints()
+    front:SetFrameLevel(base + 4)
+    for _, k in ipairs({ "portrait", "ring", "name", "where", "money", "wins", "pulseText", "pulse", "ttl" }) do
+        if H[k] and H[k].SetParent then H[k]:SetParent(front) end
+    end
+    if H.rest then H.rest:SetFrameLevel(base + 4) end
+    if H.xp then H.xp:SetFrameLevel(base + 5) end
+    if H.lvlBadge then H.lvlBadge:SetFrameLevel(base + 7) end
+    H.sky = sky
+end
+local function skyLayer(sky, i)
+    local l = sky.layers[i]
+    if l then return l end
+    l = { tex = sky.inner:CreateTexture(nil, "ARTWORK", nil, 2 + i) }
+    l.tex:SetBlendMode("ADD")
+    l.ag = l.tex:CreateAnimationGroup(); l.ag:SetLooping("REPEAT")
+    l.move = l.ag:CreateAnimation("Translation")
+    sky.layers[i] = l
+    return l
+end
+local function StopSky(sky)
+    for _, l in ipairs(sky.layers) do l.ag:Stop(); l.tex:Hide() end
+    sky.glowAG:Stop(); sky.raysAG:Stop(); sky.glow:Hide(); sky.rays:Hide(); sky.shade:Hide()
+    for _, s in ipairs(sky.stars or {}) do s.ag:Stop(); s:Hide() end
+end
+-- show the weather `t` (nil = none); sizes follow the header's width, so it's re-laid each refresh (cheap)
+local function SetSky(sky, t)
+    local w, h = sky:GetWidth() or 0, sky:GetHeight() or 0
+    local key = t and (t == 0 and (night() and "moon" or "sun") or t) or nil
+    if key ~= sky.kind then StopSky(sky); sky.kind = key end
+    if not key then return end
+    if key == "sun" or key == "moon" then
+        local moon = key == "moon"
+        local size = moon and 150 or 230
+        sky.glow:ClearAllPoints(); sky.glow:SetSize(size, size)
+        sky.glow:SetPoint("CENTER", sky, "TOPLEFT", w * 0.64, -14)
+        if moon then sky.glow:SetVertexColor(0.55, 0.65, 1.0) else sky.glow:SetVertexColor(1.0, 0.80, 0.45) end
+        sky.rays:ClearAllPoints(); sky.rays:SetSize(size * 1.6, size * 1.6)
+        sky.rays:SetPoint("CENTER", sky.glow); sky.rays:SetVertexColor(1.0, 0.85, 0.55, 0.55)
+        sky.glow:Show(); if not sky.glowAG:IsPlaying() then sky.glowAG:Play() end
+        if moon then sky.rays:Hide(); sky.raysAG:Stop()
+        else sky.rays:Show(); if not sky.raysAG:IsPlaying() then sky.raysAG:Play() end end
+        for _, s in ipairs(sky.stars) do
+            if moon then
+                -- the tile at its own size across the band (the second field mirrored, so the two don't line up)
+                local u, v = math.max(1, w) / 128, math.max(1, h) / 128
+                if s.flip then s:SetTexCoord(u, 0, v, 0) else s:SetTexCoord(0, u, 0, v) end
+                s:Show(); if not s.ag:IsPlaying() then s.ag:Play() end
+            else s.ag:Stop(); s:Hide() end
+        end
+        return
+    end
+    local def = SKY[key]
+    local s = def.shade
+    sky.shade:SetColorTexture(s[1], s[2], s[3], s[4]); sky.shade:Show()
+    for i, L in ipairs(def.layers) do
+        local file, tile, dx, dy, secs, alpha, r, g, b, flip = L[1], L[2], L[3], L[4], L[5], L[6], L[7], L[8], L[9], L[10]
+        local l = skyLayer(sky, i)
+        local tw, th = w + math.abs(dx) * tile, h + dy * tile
+        if l.file ~= file then l.tex:SetTexture(ns.path .. "Weather\\" .. file, "REPEAT", "REPEAT"); l.file = file end
+        l.tex:SetSize(tw, th)
+        -- it starts one loop's move back (left for a rightward move, up for a downward one) and slides forward a
+        -- whole number of tiles, so the jump back at the end of each loop can't be seen
+        l.tex:ClearAllPoints()
+        l.tex:SetPoint("TOPLEFT", sky, "TOPLEFT", dx > 0 and -dx * tile or 0, dy * tile)
+        local u, v = tw / tile, th / tile
+        if flip then l.tex:SetTexCoord(0, u, v, 0) else l.tex:SetTexCoord(0, u, 0, v) end
+        l.tex:SetVertexColor(r, g, b, alpha)
+        if l.secs ~= secs or l.dx ~= dx or l.dy ~= dy then
+            l.ag:Stop()
+            l.move:SetOffset(dx * tile, -dy * tile); l.move:SetDuration(secs)
+            l.secs, l.dx, l.dy = secs, dx, dy
+        end
+        l.tex:Show()
+        if not l.ag:IsPlaying() then l.ag:Play() end
+    end
+    for i = #def.layers + 1, #sky.layers do sky.layers[i].ag:Stop(); sky.layers[i].tex:Hide() end
+end
+
 ----------------------------------------------------------------------
 -- XP pace this session: one listener, only adds numbers (time to level)
 ----------------------------------------------------------------------
@@ -484,7 +647,13 @@ local function RefreshHero()
     H.level:SetText(UnitLevel("player") or "")
     local zone = GetRealZoneText and GetRealZoneText() or ""
     local sub = GetSubZoneText and GetSubZoneText() or ""
-    H.where:SetText(GREY .. zone .. ((sub ~= "" and sub ~= zone) and ("  ·  " .. sub) or "") .. "|r")
+    if H.sky then
+        local okT, wt = pcall(weatherType)
+        pcall(SetSky, H.sky, okT and wt or nil)
+    end
+    local okW, wx = pcall(weatherText)
+    H.where:SetText(GREY .. zone .. ((sub ~= "" and sub ~= zone) and ("  ·  " .. sub) or "") .. "|r"
+        .. ((okW and wx) and (GREY .. "  ·  |r" .. wx) or ""))
     H.money:SetText(money(GetMoney()))
     -- this session's wins
     local wins = {}
@@ -672,6 +841,7 @@ local function Build(parent)
     H.xp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8"); H.xp:SetStatusBarColor(0.58, 0.25, 0.95, 1)
     H.xpText = K.Text(H.xp, "GameFontHighlightSmall"); H.xpText:SetPoint("CENTER")
     H.ttl = K.Text(H, "GameFontHighlightSmall"); H.ttl:SetPoint("TOPLEFT", H.rest, "BOTTOMLEFT", 0, -5)
+    pcall(BuildSky, H)   -- the weather behind it all (only on a client with C_Weather does it ever show)
     -- your next big move: one band, a breathing glow, one button
     local M = CreateFrame("Button", nil, D)
     D.move = M
@@ -695,6 +865,11 @@ local function Build(parent)
     D.tiles = {}
     for i = 1, #TILES do D.tiles[i] = MakeTile(D) end
     D:SetScript("OnShow", Refresh)
+    -- closed: the weather stops moving (the game would keep animating a hidden texture's group otherwise)
+    D:SetScript("OnHide", function() if D.hero.sky then pcall(StopSky, D.hero.sky); D.hero.sky.kind = nil end end)
+    -- the weather turning shows at once (Refresh does nothing while the page is closed)
+    pcall(D.RegisterEvent, D, "WEATHER_CHANGED")
+    D:SetScript("OnEvent", function() Refresh() end)
     D.t = 0
     D:SetScript("OnUpdate", function(s, dt)   -- only runs while it's on screen
         s.t = s.t + dt

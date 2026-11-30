@@ -208,6 +208,10 @@ SlashCmdList["VOIDQUEST"] = function(msg)
         if VQ.Settings and VQ.Settings.Sync then VQ.Settings:Sync() end
     elseif VQ.Route and msg == "route" then   -- WoW Forever: the best order for your quests
         VQ.Route:Toggle()
+    elseif VQ.FastLevel and msg == "fast" then   -- WoW Forever: the 1-60 leveling path in the box, on / off
+        VQ.FastLevel:Set(not VQ.FastLevel:On())
+    elseif VQ.FastLevel and msg == "fast skip" then
+        VQ.FastLevel:Skip()
     elseif VQ.GroupUp and msg == "group test" then   -- the whole flow with yourself as the other player
         VQ.GroupUp:SelfTest()
     elseif VQ.GroupUp and msg == "group" then   -- WoW Forever: group up on the tracked quest

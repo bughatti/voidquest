@@ -1,5 +1,10 @@
 # VoidQuest Changelog
 
+## 0.3.54 — 2026-11-29
+
+- **VoidHub window, Start page:** the weather where you are, next to your zone, with an animated sky behind your name: rain, snow, a sandstorm, the sun by day, or the moon and stars on a clear night.
+- **VoidHub window:** new pictures for VoidHonor (the battleground box with its capture timers) and VoidChat (the Trade board) on the pages of Void addons you don't have yet.
+
 ## 0.3.53 — 2026-11-29
 
 - **New: Legacy points page (WoW Forever).** Open the VoidHub window (right-click the VoidHub minimap button, or /vhub) and go to Quests > **Legacy**. It shows your Legacy points (earned on your account, what this character can use, unspent). Click the perks you want and it lists the order to buy them in, with any points a perk needs spent first. Under that, the quickest open challenges for you, easiest first: the dungeons you still need (click for the way there), class levels on your alts, professions (on a character that has them), Field of Honor weeks, ranks, reputations and raids. Times are a rough guide.

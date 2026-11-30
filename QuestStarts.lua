@@ -35,13 +35,24 @@ local function Heard(qid)
     return VQ.Share and VQ.Share:Best(qid)
 end
 
+-- The crowd outvotes the seed: 3+ Void players took the quest somewhere else than the seed says (the user,
+-- 2026-11-26: the seed had Centaur Bracers at Jim'bek, a vendor with no quests; 5 players had seen it at Regthar
+-- Deathgate, but the crowd was only read when there was no seed at all).
+local CROWD_OVER = 3
+local function crowdOver(s, h)
+    if not (s and s.m and h and h.m and (h.n or 0) >= CROWD_OVER) then return false end
+    if h.m ~= s.m then return true end
+    return ((h.x or 0) - (s.x or 0)) ^ 2 + ((h.y or 0) - (s.y or 0)) ^ 2 > 0.02 ^ 2   -- 2% of the map apart
+end
+
 function S:Get(qid)
     if not qid then return nil end
     local own = VoidQuestDB and VoidQuestDB.starts and VoidQuestDB.starts[qid]
     if own then return own end
     local s = Seed(qid)
-    if s and s.m then return { m = s.m, x = s.x, y = s.y, how = s.how } end
     local h = Heard(qid)
+    if crowdOver(s, h) then return { m = h.m, x = h.x, y = h.y, how = (h.id == 0) and "object" or "npc", shared = true } end
+    if s and s.m then return { m = s.m, x = s.x, y = s.y, how = s.how } end
     if h then return { m = h.m, x = h.x, y = h.y, how = (h.id == 0) and "object" or "npc", shared = true } end   -- id 0: an object
 end
 
@@ -52,7 +63,9 @@ function S:Giver(qid)
     local n = VoidQuestDB and VoidQuestDB.npcs and VoidQuestDB.npcs[qid]
     local st = VoidQuestDB and VoidQuestDB.starts and VoidQuestDB.starts[qid]
     local s = Seed(qid)
-    local h = not (n and n.giver) and not (st and st.npc) and not (s and s.giver) and Heard(qid)
+    local hv = Heard(qid)
+    if not (n and n.giver) and not (st and st.npc) and crowdOver(s, hv) and hv.npc then return hv.npc end
+    local h = not (n and n.giver) and not (st and st.npc) and not (s and s.giver) and hv
     return (n and n.giver) or (st and st.npc) or (s and s.giver) or (h and h.npc)
 end
 -- Where a quest is handed in: where you stood at its turn-in window (CampaignGuide records it), else

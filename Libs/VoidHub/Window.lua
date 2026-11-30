@@ -249,7 +249,7 @@ end
 -- addons with a screenshot in Shots/ (2026-11-25, captured on the laptop's Forever + the CurseForge page shots)
 local SHOTS = {}
 for _, n in ipairs({ "VoidAH", "VoidBags", "VoidBars", "VoidBounty", "VoidCalendar", "VoidChat", "VoidCheatSheet",
-    "VoidDungeon", "VoidFrames", "VoidGather", "VoidGear", "VoidGPS", "VoidLayer", "VoidMap", "VoidPlates", "VoidProf",
+    "VoidDungeon", "VoidFrames", "VoidGather", "VoidGear", "VoidGPS", "VoidHonor", "VoidLayer", "VoidMap", "VoidPlates", "VoidProf",
     "VoidQuest", "VoidRaidTools", "VoidScout", "VoidSequencer", "VoidSweep" }) do SHOTS[n] = true end
 
 -- an addon you don't have: one screenshot, what it does, how to get it

@@ -266,6 +266,10 @@ end
 local levels, asked = {}, {}
 function F:Level(id)
     if levels[id] then return levels[id] end
+    -- the quest data's level first: the game hands back YOUR level for a quest it hasn't loaded, and that went into
+    -- VoidQuestDB.qlv (867 quests at 60; Disrupt the Attacks, level 12, at 17: the user 2026-11-26)
+    local rr = VQ.ForeverRules and VQ.ForeverRules[id]
+    if rr and rr.lv then levels[id] = rr.lv; return rr.lv end
     -- kept across sessions (the Quest Book asks for thousands; a quest's level doesn't change)
     local saved = VoidQuestDB and VoidQuestDB.qlv and VoidQuestDB.qlv[id]
     if saved then levels[id] = saved; return saved end
@@ -297,6 +301,8 @@ end
 -- the Quest Book classifies 7,000 quests at once and asks for missing levels a few at a time.
 function F:KnownLevel(id)
     if levels[id] then return levels[id] end
+    local rr = VQ.ForeverRules and VQ.ForeverRules[id]
+    if rr and rr.lv then levels[id] = rr.lv; return rr.lv end   -- (see F:Level)
     local saved = VoidQuestDB and VoidQuestDB.qlv and VoidQuestDB.qlv[id]
     if saved then levels[id] = saved; return saved end
     local lv = safe(C_QuestLog.GetQuestDifficultyLevel, id)
@@ -360,6 +366,7 @@ local function forMe(q)
     end
     return true
 end
+F.ForMe = function(_, q) return forMe(q) end   -- (FastLevel's quests off the route: never the other faction's)
 -- F.assumeDone: quests the route planner will have you turn in first (RoutePlan.lua asks "could
 -- I take this once those are done?" for follow-ups; nil the rest of the time)
 local function doneQ(q) return (F.assumeDone and F.assumeDone[q]) or safe(C_QuestLog.IsQuestFlaggedCompleted, q) == true end
