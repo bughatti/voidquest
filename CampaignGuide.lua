@@ -3152,9 +3152,11 @@ end
 local function QuestZone(qid)
     local m = safe(GetQuestUiMapID, qid)
     local mi = m and m > 0 and safe(C_Map.GetMapInfo, m)
+    local hops = 0   -- at most 10 steps, never a map that is its own parent: an endless climb froze the retail client (2026-12-02)
     while mi and Enum.UIMapType and mi.mapType and mi.mapType > Enum.UIMapType.Zone
           and mi.mapType ~= Enum.UIMapType.Dungeon
-          and mi.parentMapID and mi.parentMapID > 0 do
+          and mi.parentMapID and mi.parentMapID > 0 and mi.parentMapID ~= m and hops < 10 do
+        hops = hops + 1
         m = mi.parentMapID; mi = safe(C_Map.GetMapInfo, m)
     end
     return mi and mi.name, m
@@ -3775,7 +3777,10 @@ local function gps() return VoidGPS and VoidGPS.DescribeRoute and VoidGPS.RouteT
 local function zoneOfMap(m)   -- a map rolled up to its zone (caves, floors, cities stay themselves)
     local info = m and safe(C_Map.GetMapInfo, m)
     local zoneType = Enum.UIMapType and Enum.UIMapType.Zone or 3
-    while info and info.mapType and info.mapType > zoneType and info.parentMapID and info.parentMapID > 0 do
+    local hops = 0   -- at most 10 steps, never a map that is its own parent: an endless climb froze the retail client (2026-12-02)
+    while info and info.mapType and info.mapType > zoneType and info.parentMapID and info.parentMapID > 0
+          and info.parentMapID ~= m and hops < 10 do
+        hops = hops + 1
         m = info.parentMapID
         info = safe(C_Map.GetMapInfo, m)
     end

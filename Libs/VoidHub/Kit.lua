@@ -14,7 +14,7 @@ if (select(4, GetBuildInfo()) or 0) >= 100000 then
     if _G.VoidHubWin then _G.VoidHubWin.skip = true end   -- this copy's other files skip too (Codex 11-25)
     return
 end
-local VERSION = 4   -- 4 (2026-11-30): pages redraw only for data they wait on; 3: Honor shop gold prices (VoidHonor 0.3.4); 2: the Legacy tab
+local VERSION = 10   -- 10 (2026-12-03): VoidDungeon is part of VoidMap (hosted entries: addon = "VoidMap"; 9 copies shipped with and without it, so an old 9 loaded first could win); 9 (2026-12-02): "Share names of players in my battlegrounds" (VoidHonor 0.3.13); 8 (2026-12-02): "Share my battlegrounds on voidscout.io" in VoidHonor's settings (VoidHonor 0.3.12); 7 (2026-12-01): next-rank marker on the PvP rank page, new VoidLayer picture (6 shipped the marker in VoidHonor 0.3.9 without a bump, so an older 6 loaded first could win); 6 (2026-11-30): set bonuses in the Honor shop tips; 5: Honor shop "Upgrades for you" (VoidHonor 0.3.6); 4: pages redraw only for data they wait on; 3: Honor shop gold prices (VoidHonor 0.3.4); 2: the Legacy tab
 local cur = _G.VoidHubWin
 if cur and (cur.version or 0) >= VERSION then cur.skip = true return end
 _G.VoidHubWin = { version = VERSION, host = hostAddon, skip = false,

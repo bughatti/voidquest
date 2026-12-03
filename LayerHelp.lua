@@ -12,6 +12,7 @@
 --
 -- Copied as-is into each addon that carries it (source: wow-addons/_shared/LayerHelp.lua).
 ----------------------------------------------------------------------
+if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.lua: retail, or the old VoidDungeon addon is still running
 local ADDON, ns = ...
 local H = {}
 ns.LayerHelp = H
@@ -39,6 +40,7 @@ H.WHERE = {
     VoidHonor   = "VoidHonor's Settings (in the Void hub)",
     VoidGather  = "the Void hub (Help Void layer hopping)",
     VoidDungeon = "the Void hub (Help Void layer hopping)",
+    VoidMap     = "the Void hub (Help Void layer hopping)",   -- the dungeon guide moved into VoidMap (0.4.0)
 }
 
 -- the engine for the addons that newly carry it: below VoidLayer (2) and VoidSweep (1), so their settings
@@ -49,6 +51,7 @@ local REG = {
     VoidBounty  = { prio = 0.2, db = "VoidBountyCharDB" },
     VoidHonor   = { prio = 0.2, db = "VoidHonorBountyCharDB" },   -- VoidBounty's world PvP moved here (11-27)
     VoidDungeon = { prio = 0.1, db = "VoidDungeonCharDB" },
+    VoidMap     = { prio = 0.1, db = "VoidMapDungeonCharDB" },   -- VoidDungeon moved in (12-02)
 }
 local r = REG[ADDON]
 if r and ns.LayerCoreSettings then

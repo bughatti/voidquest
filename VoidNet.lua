@@ -45,6 +45,7 @@
 -- Copied as-is into each addon that carries it (source: wow-addons/_shared/VoidNet.lua). The newest copy
 -- loaded runs the one core (_G.VoidNetCore) for every addon on this PC.
 ----------------------------------------------------------------------
+if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.lua: retail, or the old VoidDungeon addon is still running
 local _, ns = ...
 local VN = {}
 ns.VoidNet = VN

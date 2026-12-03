@@ -40,6 +40,7 @@
 --   net:Tick()                          about every second
 --   net:OnMessage(msg, sender)          the host's inbound "Z..." messages
 ----------------------------------------------------------------------
+if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.lua: retail, or the old VoidDungeon addon is still running
 local VERSION = 1
 if _G.VoidSwarm and (_G.VoidSwarm.VERSION or 0) >= VERSION then return end
 local S = {}

@@ -383,7 +383,7 @@ function B.GoDrop(d)
     local at = J and J.EntranceOf and J:EntranceOf(d.dungeon)
     at = at and at[1]
     if not at then
-        VQ:Print(("%s: the entrance isn't known yet (VoidDungeon learns it when you walk in)."):format(d.dungeon))
+        VQ:Print(("%s: the entrance isn't known yet (VoidMap's dungeon guide learns it when you walk in)."):format(d.dungeon))
         return
     end
     local ok, why = ns.Route:Go({ map = at[1], x = at[2], y = at[3], name = d.dungeon .. " entrance" },

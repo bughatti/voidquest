@@ -1,5 +1,12 @@
 # VoidQuest Changelog
 
+## 0.3.56 — 2026-12-03
+
+- **Retail: the quest sword over the mobs your quests need.** A gold sword over a mob that counts for one of your unfinished objectives (read from the game's own tooltip for it), a pale blue one over rares. Same switch as on WoW Forever (/vq dots); Questie's own icon wins when Questie shows one.
+- **Retail: fixed a freeze** in the guide on a map that is its own parent (the climb to the zone now stops).
+- **Quest Book (WoW Forever):** when a dungeon's entrance isn't known yet, the message names VoidMap's dungeon guide, which learns it (VoidDungeon moved into VoidMap 0.4.0).
+- **VoidHub window:** VoidDungeon is listed as part of VoidMap; the PvP rank page marks your next rank on its bar; with VoidHonor installed, its voidscout.io sharing switches show there too; a new VoidLayer picture.
+
 ## 0.3.55 — 2026-11-30
 
 - **Quest Book:** during a search that lists dungeon drops it redraws only when a drop name it's waiting for arrives, and a quest that fails to load no longer redraws it.

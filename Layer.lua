@@ -34,6 +34,7 @@
 -- One copy runs for every Void addon (a global singleton), so they all use the same names. Nothing
 -- is sent from here. Forever only. Source of truth: wow-addons/_shared/Layer.lua.
 ----------------------------------------------------------------------
+if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.lua: retail, or the old VoidDungeon addon is still running
 local _, ns = ...
 local VERSION = 2
 local shared = _G.VoidLayerShared
@@ -71,7 +72,10 @@ local crossingOpen = false   -- the one SHARD_TRANSFER a zone crossing fires has
 function L:Zone(mapID)
     local info = mapID and C_Map.GetMapInfo(mapID)
     local zoneType = Enum and Enum.UIMapType and Enum.UIMapType.Zone or 3
-    while info and info.mapType and info.mapType > zoneType and info.parentMapID and info.parentMapID > 0 do
+    local hops = 0   -- at most 10 steps, never a map that is its own parent: an endless climb froze the retail client (2026-12-02)
+    while info and info.mapType and info.mapType > zoneType and info.parentMapID and info.parentMapID > 0
+          and info.parentMapID ~= mapID and hops < 10 do
+        hops = hops + 1
         mapID = info.parentMapID
         info = C_Map.GetMapInfo(mapID)
     end

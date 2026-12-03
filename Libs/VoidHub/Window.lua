@@ -67,8 +67,10 @@ local ADDONS = {
       desc = "Clean nameplates: who is casting, what to kick." },
     { name = "VoidFrames",     label = "Party frames",  group = 4, games = "fr", cf = 1770185, icon = "Interface\\Icons\\Spell_Holy_PrayerOfHealing",
       desc = "Party and raid frames with click casting built in." },
-    { name = "VoidDungeon",    label = "Dungeons",      group = 5, games = "f",  cf = 1794000, icon = "Interface\\Icons\\INV_Misc_Key_10",
-      desc = "Every dungeon: maps, quests, boss loot and where the entrance is." },
+    -- addon: the tab is part of that addon (12-02: the dungeon guide moved into VoidMap 0.4.0); its pages and quick
+    -- switches keep the name "VoidDungeon", whether it's installed / on and the version are VoidMap's
+    { name = "VoidDungeon",    label = "Dungeons",      group = 5, games = "f",  cf = 1789971, addon = "VoidMap", icon = "Interface\\Icons\\INV_Misc_Key_10",
+      desc = "Every dungeon: maps, quests, boss loot and where the entrance is. Part of VoidMap." },
     { name = "VoidCheatSheet", label = "Cheat sheets",  group = 5, games = "r",  cf = 1512422, icon = "Interface\\Icons\\INV_Scroll_03",
       desc = "Cheat sheets for every raid and Mythic+ dungeon, popping up on pull." },
     { name = "VoidRaidTools",  label = "Raid tools",    group = 5, games = "r",  cf = 1570320, icon = "Interface\\Icons\\INV_Misc_Head_Dragon_01",
@@ -92,6 +94,7 @@ local ADDONS = {
 }
 
 local function forThisGame(a) return a.games:find(FOREVER and "f" or "r", 1, true) ~= nil end
+local function addonOf(a) return a.addon or a.name end   -- the addon the tab really is (a.addon: part of another)
 
 ----------------------------------------------------------------------
 -- What you have: on / off / turned on (reload) / turned off (reload) / load error / not installed
@@ -100,12 +103,12 @@ local function me() return UnitGUID("player") end
 local function call(fn, ...) if not fn then return nil end local ok, a, b = pcall(fn, ...) if ok then return a, b end end
 
 local function State(a)
-    if not (C_AddOns and call(C_AddOns.DoesAddOnExist, a.name)) then return "missing" end
-    local loaded = call(C_AddOns.IsAddOnLoaded, a.name)
-    local en = call(C_AddOns.GetAddOnEnableState, a.name, me()) or 0
+    if not (C_AddOns and call(C_AddOns.DoesAddOnExist, addonOf(a))) then return "missing" end
+    local loaded = call(C_AddOns.IsAddOnLoaded, addonOf(a))
+    local en = call(C_AddOns.GetAddOnEnableState, addonOf(a), me()) or 0
     local enabled = en > ((Enum and Enum.AddOnEnableState and Enum.AddOnEnableState.None) or 0)
     if loaded then return enabled and "on" or "turning-off" end
-    if call(C_AddOns.DoesAddOnHaveLoadError, a.name) then return "error" end
+    if call(C_AddOns.DoesAddOnHaveLoadError, addonOf(a)) then return "error" end
     return enabled and "turning-on" or "off"
 end
 
@@ -296,7 +299,7 @@ local function MissingPage(c, a)
         piece(box)
         local hint = reuse("fs:gethint", function() return c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall") end)
         hint:SetPoint("LEFT", box, "RIGHT", 10, 0)
-        hint:SetText("|cff8c8c9eCtrl+C, then search CurseForge for " .. a.name .. "|r")
+        hint:SetText("|cff8c8c9eCtrl+C, then search CurseForge for " .. addonOf(a) .. "|r")
     end)
 end
 
@@ -357,7 +360,7 @@ local function HavePage(c, a, st)
 end
 
 AboutBody = function(c, a, st, def)
-    local ver = call(C_AddOns.GetAddOnMetadata, a.name, "Version") or "?"
+    local ver = call(C_AddOns.GetAddOnMetadata, addonOf(a), "Version") or "?"
     text(c, ("%s   |cff8c8c9eversion %s|r   %s"):format(a.label, ver, STATE_TEXT[st] or st), "GameFontNormalLarge", 20, -48)
     text(c, "|cff8c8c9e" .. a.desc .. "|r", "GameFontHighlight", 20, -74, W - 80)
     if not def then
@@ -398,7 +401,10 @@ AboutBody = function(c, a, st, def)
         b:SetScript("OnClick", fn)
         return b
     end
-    if st == "on" then
+    if a.addon then
+        -- part of another addon: turning it off here would turn that whole addon off
+        text(c, ("|cff8c8c9ePart of %s: it is on while %s is.|r"):format(a.addon, a.addon), "GameFontHighlightSmall", 20, 18, W - 80, "BOTTOMLEFT")
+    elseif st == "on" then
         local b = button("Turn off", 100, function()
             if InCombatLockdown() then print("|cff00c7ffVoidHub|r: after combat."); return end
             call(C_AddOns.DisableAddOn, a.name, me()); Render()

@@ -47,24 +47,48 @@ local function PlanBuild(host)
     P.season = K.Text(P, "GameFontHighlightSmall"); P.season:SetPoint("TOPRIGHT", -16, -16); P.season:SetJustifyH("RIGHT")
 
     P.barLabel = K.Text(P, "GameFontHighlightSmall"); P.barLabel:SetPoint("TOPLEFT", 16, -40)
-    P.bar = K.Bar(P, 300, 18); P.bar:SetPoint("TOPLEFT", 16, -56); P.bar:SetPoint("RIGHT", P, "RIGHT", -16, 0)
-    P.rankLine = K.Text(P, "GameFontHighlightSmall"); P.rankLine:SetPoint("TOPLEFT", 16, -80); P.rankLine:SetPoint("RIGHT", -16, 0); P.rankLine:SetJustifyH("LEFT")
+    P.bar = K.Bar(P, 300, 18); P.bar:SetPoint("TOPLEFT", 16, -89); P.bar:SetPoint("RIGHT", P, "RIGHT", -16, 0)
+    -- the next-rank mark (the user 12-01: white, above the bar, the rank above the line; a gold line through the bar
+    -- covered its "x / y"): a white line up from the bar's top edge, the points + rank name on top of it
+    P.markF = CreateFrame("Frame", nil, P)
+    P.markF:SetAllPoints(P)
+    P.markF:SetFrameLevel((P.bar:GetFrameLevel() or 1) + 5)
+    P.markLine = P.markF:CreateTexture(nil, "OVERLAY")
+    P.markLine:SetColorTexture(1, 1, 1, 0.95)
+    P.markLine:SetWidth(2)
+    P.markText = K.Text(P.markF, "GameFontHighlightSmall")
+    function P.placeMark()
+        local w = P.bar:GetWidth() or 0
+        if not P.markAt or w <= 0 then P.markLine:Hide(); P.markText:Hide(); return end
+        local x = math.floor(w * P.markAt + 0.5)
+        P.markLine:ClearAllPoints()
+        P.markLine:SetPoint("BOTTOM", P.bar, "TOPLEFT", x, 0)
+        P.markLine:SetPoint("TOP", P.bar, "TOPLEFT", x, 18)
+        P.markText:ClearAllPoints()
+        local tw = P.markText:GetStringWidth() or 0
+        if x < tw / 2 then P.markText:SetPoint("BOTTOMLEFT", P.bar, "TOPLEFT", 0, 20)               -- near the left end
+        elseif x > w - tw / 2 then P.markText:SetPoint("BOTTOMRIGHT", P.bar, "TOPRIGHT", 0, 20)     -- near the right end
+        else P.markText:SetPoint("BOTTOM", P.bar, "TOPLEFT", x, 20) end
+        P.markLine:Show(); P.markText:Show()
+    end
+    P.bar:HookScript("OnSizeChanged", function() P.placeMark() end)
+    P.rankLine = K.Text(P, "GameFontHighlightSmall"); P.rankLine:SetPoint("TOPLEFT", 16, -113); P.rankLine:SetPoint("RIGHT", -16, 0); P.rankLine:SetJustifyH("LEFT")
 
     P.cards = {}
     for i = 1, 3 do
         local c = card(P, 262, 74)
-        if i == 1 then c:SetPoint("TOPLEFT", 16, -102) else c:SetPoint("TOPLEFT", P.cards[i - 1], "TOPRIGHT", 10, 0) end
+        if i == 1 then c:SetPoint("TOPLEFT", 16, -133) else c:SetPoint("TOPLEFT", P.cards[i - 1], "TOPRIGHT", 10, 0) end
         P.cards[i] = c
     end
     P.cards[2].bar = K.Bar(P.cards[2], 242, 6); P.cards[2].bar:SetPoint("TOPLEFT", 10, -46); P.cards[2].bar.text:Hide()
 
     P.fohHead = K.Text(P, "GameFontNormal", CYAN .. "Field of Honor|r  " .. K.GREY .. "weekly, Wizzik Dustfizz in Gadgetzan (level 60)|r")
-    P.fohHead:SetPoint("TOPLEFT", 16, -188)
+    P.fohHead:SetPoint("TOPLEFT", 16, -219)
     P.weeks = {}
     for i = 1, 8 do
         local w = CreateFrame("Frame", nil, P)
         w:SetSize(84, 40)
-        if i == 1 then w:SetPoint("TOPLEFT", 16, -206) else w:SetPoint("TOPLEFT", P.weeks[i - 1], "TOPRIGHT", 6, 0) end
+        if i == 1 then w:SetPoint("TOPLEFT", 16, -237) else w:SetPoint("TOPLEFT", P.weeks[i - 1], "TOPRIGHT", 6, 0) end
         w.bg = w:CreateTexture(nil, "BACKGROUND"); w.bg:SetAllPoints()
         w.a = K.Text(w, "GameFontHighlightSmall"); w.a:SetPoint("TOP", 0, -6)
         w.b = K.Text(w, "GameFontHighlightSmall"); w.b:SetPoint("BOTTOM", 0, 6)
@@ -80,27 +104,27 @@ local function PlanBuild(host)
         P.weeks[i] = w
     end
 
-    P.repHead = K.Text(P, "GameFontNormal", CYAN .. "Reputations|r"); P.repHead:SetPoint("TOPLEFT", 16, -258)
+    P.repHead = K.Text(P, "GameFontNormal", CYAN .. "Reputations|r"); P.repHead:SetPoint("TOPLEFT", 16, -289)
     P.reps = {}
     for i = 1, 4 do
         local r = CreateFrame("Frame", nil, P)
         r:SetSize(360, 18)
-        r:SetPoint("TOPLEFT", 16, -276 - (i - 1) * 20)
+        r:SetPoint("TOPLEFT", 16, -307 - (i - 1) * 20)
         r.a = K.Text(r, "GameFontHighlightSmall"); r.a:SetPoint("LEFT"); r.a:SetWidth(200); r.a:SetJustifyH("LEFT"); r.a:SetWordWrap(false)
         r.bar = K.Bar(r, 150, 12); r.bar:SetPoint("LEFT", 205, 0); r.bar.text:SetFontObject("GameFontHighlightSmall")
         P.reps[i] = r
     end
 
-    P.recentHead = K.Text(P, "GameFontNormal", CYAN .. "Recently|r"); P.recentHead:SetPoint("TOPLEFT", 400, -258)
+    P.recentHead = K.Text(P, "GameFontNormal", CYAN .. "Recently|r"); P.recentHead:SetPoint("TOPLEFT", 400, -289)
     P.recent = {}
     for i = 1, 4 do
-        local t = K.Text(P, "GameFontHighlightSmall"); t:SetPoint("TOPLEFT", 400, -278 - (i - 1) * 20); t:SetPoint("RIGHT", -16, 0)
+        local t = K.Text(P, "GameFontHighlightSmall"); t:SetPoint("TOPLEFT", 400, -309 - (i - 1) * 20); t:SetPoint("RIGHT", -16, 0)
         t:SetJustifyH("LEFT"); t:SetWordWrap(false)
         P.recent[i] = t
     end
 
     P.nextBox = CreateFrame("Frame", nil, P)
-    P.nextBox:SetPoint("TOPLEFT", 16, -364); P.nextBox:SetPoint("RIGHT", -16, 0); P.nextBox:SetHeight(34)
+    P.nextBox:SetPoint("TOPLEFT", 16, -395); P.nextBox:SetPoint("RIGHT", -16, 0); P.nextBox:SetHeight(34)
     K.Box(P.nextBox, { K.A[1], K.A[2], K.A[3], 0.10 }, { K.A[1], K.A[2], K.A[3], 0.45 })
     P.next = K.Text(P.nextBox, "GameFontHighlight"); P.next:SetPoint("LEFT", 10, 0); P.next:SetPoint("RIGHT", -10, 0); P.next:SetJustifyH("LEFT")
 
@@ -125,10 +149,23 @@ local function PlanBuild(host)
         end
         local r, N = p.rank, H.Num
         P.rank:SetText(("%sRank %d|r  %s"):format(CYAN, r.rank, r.name))
-        P.season:SetText(("Week %s%s"):format(r.week or "?", p.resetIn and ("  ·  cap rises in " .. H.Duration(p.resetIn)) or ""))
+        -- the Field of Honor week (the game counter + 1, H.FoHWeekNow; the user 11-30: "it says week 3", Week 4 is this week)
+        local wk = (H.FoHWeekNow and H.FoHWeekNow()) or (r.week and r.week + 1)
+        P.season:SetText(("Week %s%s"):format(wk or "?", p.resetIn and ("  ·  cap rises in " .. H.Duration(p.resetIn)) or ""))
         P.barLabel:SetText(("This week: %s%s|r of %s Rank Points %s(this week's cap, rank %s)|r"):format(GOLD, N(r.rp), N(r.cap or 0), K.GREY, tostring(r.weekRank or "?")))
         P.bar:Fill(r.rp, r.cap or r.rp)
         P.bar.text:SetText(("%s / %s"):format(N(r.rp), N(r.cap or 0)))
+        -- the next rank's spot on the bar: a line up into it, its points and name under it (the user 12-01: "a line
+        -- pointing up at the points mark ... with a number and the next rank name"; the cap number alone read as
+        -- the next rank). Past this week's cap: pinned to the bar's end, "after the reset".
+        if r.nextAt and (r.cap or 0) > 0 then
+            P.markAt = math.min(1, r.nextAt / r.cap)
+            P.markText:SetText(("%s%s|r  %s%s|r%s"):format(GOLD, N(r.nextAt), "|cffffffff", r.nextName,
+                r.nextAt > r.cap and (K.GREY .. " (after the reset)|r") or ""))
+        else
+            P.markAt = nil
+        end
+        P.placeMark()
         local bits = {}
         if r.nextAt then bits[#bits + 1] = ("Next rank: %s at %s (%s to go)"):format(r.nextName, N(r.nextAt), N(math.max(0, r.nextAt - r.rp))) end
         local rl, rw = H.NextReward(r.rank)
@@ -251,6 +288,7 @@ local function ListPanel(host, headFn, itemsFn)
         P.list:SetData(itemsFn(H), true)
     end
     P:SetScript("OnShow", render)
+    P.render = render
     local H = HH()
     if H and H.OnChange then H.OnChange(function() render() end) end
     return P
@@ -378,6 +416,7 @@ local function ItemName(e)
     local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
     if C_Item.RequestLoadItemDataByID and not C_Item.GetItemNameByID(e.id) then C_Item.RequestLoadItemDataByID(e.id) end
     return (c and c.hex or "|cffffffff") .. name .. "|r" .. (e.owned and (K.GREY .. "  (owned)|r") or "")
+        .. (e.gain and (" |cff55ff55" .. (e.pct and (e.pct > 500 and "+500%+" or ("+%d%%"):format(e.pct)) or "upgrade") .. "|r") or "")
 end
 -- copper as "200g", "1g 50s", "75s 20c"
 local function Money(c)
@@ -399,7 +438,7 @@ local function Cost(H, e)
 end
 
 local function ShopBuild(host)
-    return ListPanel(host, function(H)
+    local P = ListPanel(host, function(H)
         local s = H.Shop()
         return CYAN .. "Honor shop|r  " .. K.GREY .. "PvP vendors' items your class can use, by what your Honor (and gold) buys|r\n"
             .. ("You have %s%s Honor|r  " .. K.GREY .. "\194\183  prices from %d vendor%s you've opened|r"):format(GOLD, H.Num(s.have), s.vendors, s.vendors == 1 and "" or "s")
@@ -407,6 +446,26 @@ local function ShopBuild(host)
         local s = H.Shop()
         local out = {}
         local function head(text) out[#out + 1] = { a = CYAN .. text .. "|r" } end
+        -- what beats your gear, best first (scored by VoidGear), whatever stands in the way: the user, 2026-11-30, couldn't
+        -- find a Revered dagger that was an upgrade among dozens of potions, tabards and staves
+        if s.up and #s.up > 0 then
+            head(("Upgrades for you (%d)  |cff888888closest first|r"):format(#s.up))
+            for _, e in ipairs(s.up) do
+                local st
+                if e.state == "now" then st = "|cff55ff55can buy now|r  " .. Cost(H, e)
+                elseif e.state == "locked" then st = "|cffff9944needs " .. (e.block or "?") .. "|r  " .. Cost(H, e)
+                else
+                    local need = {}
+                    if (e.more or 0) > 0 then need[#need + 1] = H.Num(e.more) .. " more Honor" end
+                    if (e.moreGold or 0) > 0 then need[#need + 1] = Money(e.moreGold) .. " more" end
+                    for _, s2 in ipairs(e.short or {}) do need[#need + 1] = s2 end
+                    st = Cost(H, e) .. "  |cffff9944" .. table.concat(need, ", ") .. "|r"
+                end
+                out[#out + 1] = { t = e.upSlot or e.slot, a = ItemName(e), b = st .. K.GREY .. "  \194\183 " .. e.vendor .. "|r", itemID = e.id,
+                    tip = e.vendor .. (e.where and e.where ~= "" and (", " .. e.where) or "")
+                        .. (e.setNote and ("\nSet bonus: " .. e.setNote) or "") }
+            end
+        end
         if #s.now > 0 then
             head(("Can buy now (%d)"):format(#s.now))
             for _, e in ipairs(s.now) do
@@ -450,6 +509,16 @@ local function ShopBuild(host)
         if #out == 0 then out[1] = { a = K.GREY .. "no PvP vendor known for your side yet|r" } end
         return out
     end)
+    -- an item VoidGear couldn't score yet (its data was loading) arriving: redraw, only for items VoidGear waits on
+    -- (VoidGear.ForeverUI.Wants), at most once a second, only while open (the redraw-loop rule, 2026-11-30)
+    local queued
+    K.LiveEvents(P, { "GET_ITEM_INFO_RECEIVED", "ITEM_DATA_LOAD_RESULT" }, function(e, id, ok)
+        local VG = _G.VoidGear and _G.VoidGear.ForeverUI
+        if not (VG and VG.Wants and VG.Wants(e, id, ok)) or queued then return end
+        queued = true
+        C_Timer.After(1, function() queued = false; if P:IsVisible() and P.render then P.render() end end)
+    end, 0)
+    return P
 end
 
 ----------------------------------------------------------------------
@@ -520,9 +589,30 @@ local function SettingsBuild(host)
         } },
         { title = "About", items = {
             { "note", "Your rank, cap and weeks are read from the game itself (the same numbers as the PvP tab). Rank Points per battleground "
-                .. "aren't given by the game, so VoidHonor measures them from your own matches. Your rank and battleground log stay on your computer. World PvP shares sightings and deaths with your side only while those settings are on.", h = 84 },
+                .. "aren't given by the game, so VoidHonor measures them from your own matches. Your rank and battleground log stay on your computer unless you share them below. World PvP shares sightings and deaths with your side only while those settings are on.", h = 84 },
         } },
     }
+    -- sharing this character's battlegrounds on voidscout.io (VoidHonor 0.3.12+; off until ticked)
+    local H0 = HH()
+    if H0 and H0.ShareBgs then
+        table.insert(blocks, #blocks, { title = "voidscout.io", items = {
+            { "check", "Share my battlegrounds on voidscout.io", function() local H = HH(); return H and H.ShareBgs and H.ShareBgs() or false end,
+              function(on) local H = HH(); if H and H.SetShareBgs then H.SetShareBgs(on) end end,
+              "This character's battlegrounds go on its WoW Forever page on voidscout.io: map, won or lost, minutes, Honor and kills, "
+                .. "plus your own damage, healing, killing blows and deaths when a combat log covered the match. No other player's name or numbers. "
+                .. "Needs the VoidScout uploader running on this PC (voidscout.io/install). Untick it and the site deletes them." },
+        } })
+        -- other players' names, for the WoW Forever PvP board (VoidHonor 0.3.13+; off until ticked)
+        if H0.ShareBgNames then
+            local items = blocks[#blocks - 1].items
+            items[#items + 1] = { "check", "Share names of players in my battlegrounds", function() local H = HH(); return H and H.ShareBgNames and H.ShareBgNames() or false end,
+              function(on) local H = HH(); if H and H.SetShareBgNames then H.SetShareBgNames(on) end end,
+              "Sends the names of the players your combat log saw in this character's battlegrounds (both sides), so voidscout.io "
+                .. "can read their public PvP record from Blizzard and add them to the WoW Forever PvP board. Only their names, with this character's name "
+                .. "(the site takes so many a day per character); nothing about the match or what anyone did, and the site doesn't keep who sent which name. "
+                .. "Needs the VoidScout uploader and combat logging on. Untick it to stop; anyone can opt out at voidscout.io/opt-out." }
+        end
+    end
     -- the world PvP settings (VoidBounty's, moved in 11-27): the nearby warning, sharing, layer help, Try it
     if BH() and ns.BountySettingsBlocks then
         for i, b in ipairs(ns.BountySettingsBlocks()) do table.insert(blocks, i + 1, b) end

@@ -39,6 +39,7 @@
 -- add a short-lived census line or rare line, or ask for an invite the host checks itself.
 -- Names stay in memory, never saved or shown (the host's name shows only in its invite).
 ----------------------------------------------------------------------
+if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.lua: retail, or the old VoidDungeon addon is still running
 local ADDON, ns = ...
 -- 2: a hop counts any move off your layer; the hop group is always left (2026-11-10)
 -- 3: one channel per faction, so this core must win over an older copy's both-factions one (2026-11-10)
