@@ -1,5 +1,9 @@
 # VoidQuest Changelog
 
+## 0.3.57 — 2026-12-05
+
+- **VoidHub window, calendar pages (with VoidCalendar):** with "My time" on, events sit on their date in your time (a 12 AM raid showed a day late). The month view's "+N more" no longer hides under the third event. The Start page's next event shows its time, skips events that already started, and says "Running now" for holidays under way.
+
 ## 0.3.56 — 2026-12-03
 
 - **Retail: the quest sword over the mobs your quests need.** A gold sword over a mob that counts for one of your unfinished objectives (read from the game's own tooltip for it), a pale blue one over rares. Same switch as on WoW Forever (/vq dots); Questie's own icon wins when Questie shows one.

@@ -339,6 +339,20 @@ local function BgBuild(host)
         end
         lines[#lines + 1] = #avg > 0 and ("Average Rank Points: " .. table.concat(avg, "   ·   "))
             or (K.GREY .. ("No matches logged yet. Until then the planner uses a guide number: about %d Rank Points a win, %d a loss."):format(H.GUIDE.win, H.GUIDE.loss) .. "|r")
+        -- reputation per win / loss, and per kill (VoidHonor 0.3.15+: matches logged since then)
+        if H.MeasuredRep then
+            local rep = {}
+            for _, m in ipairs(maps) do
+                local r = H.MeasuredRep(m)
+                if r.win or r.loss or r.perKill then
+                    rep[#rep + 1] = ("%s: win %s, loss %s, per kill %s"):format(m,
+                        r.win and (GREEN .. ("%+d"):format(math.floor(r.win + 0.5)) .. "|r (" .. r.wins .. ")") or "-",
+                        r.loss and (GREEN .. ("%+d"):format(math.floor(r.loss + 0.5)) .. "|r (" .. r.losses .. ")") or "-",
+                        r.perKill and (GREEN .. ("%+.1f"):format(r.perKill) .. "|r (" .. r.kills .. " kills)") or "-")
+                end
+            end
+            if #rep > 0 then lines[#lines + 1] = "Average reputation: " .. table.concat(rep, "   ·   ") end
+        end
         local cur = H.InMatch()
         if cur then lines[#lines + 1] = GOLD .. "Now: " .. cur.map .. "|r" .. K.GREY .. " (counted when you leave)|r" end
         return table.concat(lines, "\n")

@@ -80,17 +80,30 @@ local function AgendaRender()
     local hide = C:GetDB().hideBlizzEvents
     local local_ = C:GetDB().primaryTimeIs == "local"
     local rows = {}
-    for off = 0, 1 do
+    -- With "My time" an event goes under its LOCAL date (VoidCalendar's Events:GetMonthBuckets): a raid at
+    -- 12:00 AM server on the 9th is 11:00 PM on the 8th an hour behind the realm (2026-12-05: it was listed
+    -- under the 9th). Older VoidCalendar copies don't have it: server days then, as before.
+    local todayN = now
+    if local_ and C.Events.GetMonthBuckets then local t = date("*t"); todayN = { year = t.year, month = t.month, monthDay = t.day } end
+    -- From the display's today (local with "My time") on, by whole date: around a month's turn the local
+    -- today can be in the month before or after the server's, so the month before is read too.
+    local todayKey = todayN.year * 10000 + todayN.month * 100 + todayN.monthDay
+    for off = (todayN ~= now) and -1 or 0, 1 do
         local mi = C_Calendar.GetMonthInfo(off)
+        local B = mi and C.Events.GetMonthBuckets and C.Events:GetMonthBuckets(off)
         if mi then
-            for d = (off == 0 and now.monthDay or 1), (mi.numDays or 30) do
+            local isTodayMonth = mi.year == todayN.year and mi.month == todayN.month
+            local monthKey = mi.year * 10000 + mi.month * 100
+            local first = (monthKey + 31 < todayKey) and (mi.numDays or 30) + 1   -- a whole month before today: skip
+                or (isTodayMonth and todayN.monthDay) or 1
+            for d = first, (mi.numDays or 30) do
                 local list = {}
-                for _, e in ipairs(C.Events:GetEvents(off, d) or {}) do
+                for _, e in ipairs((B and (B[d] or {})) or C.Events:GetEvents(off, d) or {}) do
                     if not (hide and isBlizz(e)) then list[#list + 1] = e end
                 end
                 if #list > 0 then
                     local wd = ((mi.firstWeekday or 1) - 1 + d - 1) % 7 + 1
-                    local today = off == 0 and d == now.monthDay
+                    local today = isTodayMonth and d == todayN.monthDay
                     rows[#rows + 1] = { head = ("%s%s, %s %d|r"):format(today and "|cff33ff33Today · " or "|cffffd200", DOW[wd], MON[mi.month] or "?", d) }
                     for _, e in ipairs(list) do
                         local t
@@ -100,7 +113,7 @@ local function AgendaRender()
                         else
                             t = C.TimeUtil:FormatServerTime(e.startHour, e.startMin, "%d:%02d %s")
                         end
-                        rows[#rows + 1] = { e = e, off = off, day = d, time = t }
+                        rows[#rows + 1] = { e = e, off = e._mo or off, day = e._sday or d, time = t }
                     end
                 end
             end
@@ -194,8 +207,10 @@ local function MonthRender()
     if not mi then return end
     MG.title:SetText(("%s %d"):format(C.Calendar.Hub.MONTH_NAMES[mi.month] or "?", mi.year))
     local first, num = mi.firstWeekday or 1, mi.numDays or 30
-    local today = C.TimeUtil:GetCurrentServerCalendar() or {}
     local hide, local_ = C:GetDB().hideBlizzEvents, C:GetDB().primaryTimeIs == "local"
+    -- "My time": events on their local dates (Events:GetMonthBuckets, see AgendaRender), today = local today
+    local B = C.Events.GetMonthBuckets and C.Events:GetMonthBuckets(0)
+    local today = (local_ and B and date("*t")) or C.TimeUtil:GetCurrentServerCalendar() or {}
     local P = C.palette or {}
     for i, cell in ipairs(MG.cells) do
         local d = i - (first - 1)
@@ -209,7 +224,7 @@ local function MonthRender()
             cell.day:SetText(tostring(d))
             cell.today:SetShown(mi.year == today.year and mi.month == today.month and d == today.day)
             local list = {}
-            for _, e in ipairs(C.Events:GetEvents(0, d) or {}) do if not (hide and isBlizz(e)) then list[#list + 1] = e end end
+            for _, e in ipairs((B and (B[d] or {})) or C.Events:GetEvents(0, d) or {}) do if not (hide and isBlizz(e)) then list[#list + 1] = e end end
             for k, r in ipairs(cell.rows) do
                 local e = list[k]
                 if e then
@@ -223,7 +238,7 @@ local function MonthRender()
                         t = C.TimeUtil:FormatServerTime(e.startHour, e.startMin, "%d:%02d%s")
                     end
                     r.label:SetText(("|cffeeeeff%s|r %s"):format((t:gsub(" ", "")), e.title))   -- (gsub's count dropped)
-                    r._eventData, r._monthOffset, r._day = e, 0, d
+                    r._eventData, r._monthOffset, r._day = e, e._mo or 0, e._sday or d
                     r:Show()
                 else
                     r:Hide(); r._eventData = nil
@@ -245,14 +260,27 @@ local function dayMenu(cell)
     if C._copiedEvent then   -- VoidCalendar's own paste (Calendar.lua, the day header's menu)
         items[#items + 1] = { separator = true, label = "" }
         items[#items + 1] = { label = ("Paste '%s' here"):format(C._copiedEvent.title or "event"), callback = function()
-            local d = cell.info
+            local d, box = cell.info, cell.info
+            -- "My time" boxes are local dates: VoidCalendar finds the server day (older copies: the box date)
+            if C.Calendar and C.Calendar.PasteTarget then
+                local py, pm, pd = C.Calendar.PasteTarget(d.year, d.month, d.day)
+                if not py then
+                    print("|cff00c7ff[VoidCalendar]|r At that time of day the copy can't fall on this day in your time (a clock change). Nothing pasted.")
+                    return
+                end
+                d = { year = py, month = pm, day = pd }
+            end
             local cur = C_Calendar.GetMonthInfo and C_Calendar.GetMonthInfo(0)
             local off = (cur and cur.year and cur.month) and ((d.year - cur.year) * 12 + (d.month - cur.month)) or 0
             if C_Calendar.ContextMenuEventClipboard then pcall(C_Calendar.ContextMenuEventClipboard) end
             if C_Calendar.GetDayEvent then pcall(C_Calendar.GetDayEvent, off, d.day, 1) end
             if C_Calendar.ContextMenuSelectEvent then pcall(C_Calendar.ContextMenuSelectEvent, off, d.day, 1) end
             if C_Calendar.ContextMenuEventPaste then pcall(C_Calendar.ContextMenuEventPaste, off, d.day) end
-            print(("|cff00c7ff[VoidCalendar]|r Pasted '%s' to %04d-%02d-%02d"):format(C._copiedEvent.title or "event", d.year, d.month, d.day))
+            local where = ("%04d-%02d-%02d"):format(box.year, box.month, box.day)
+            if d.day ~= box.day or d.month ~= box.month or d.year ~= box.year then
+                where = where .. (" (server date %04d-%02d-%02d)"):format(d.year, d.month, d.day)
+            end
+            print(("|cff00c7ff[VoidCalendar]|r Pasted '%s' to %s"):format(C._copiedEvent.title or "event", where))
             C_Timer.After(1, MonthRender); C_Timer.After(3, MonthRender)
         end }
     end
@@ -287,7 +315,9 @@ local function MonthBuild(host)
         cell:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         cell.today = cell:CreateTexture(nil, "BACKGROUND", nil, 1); cell.today:SetAllPoints(); cell.today:SetColorTexture(K.A[1], K.A[2], K.A[3], 0.12)
         cell.day = K.Text(cell, "GameFontNormal"); cell.day:SetPoint("TOPLEFT", 4, -3)
-        cell.more = K.Text(cell, "GameFontHighlightSmall"); cell.more:SetPoint("BOTTOMRIGHT", -4, 3); cell.more:SetTextColor(K.A[1], K.A[2], K.A[3])
+        -- "+N more" on the day-number line: at the bottom it sat under the 3rd event row (a child frame
+        -- draws over the cell's own text), so a 4th event was invisible (seen 2026-12-05)
+        cell.more = K.Text(cell, "GameFontHighlightSmall"); cell.more:SetPoint("TOPRIGHT", -5, -4); cell.more:SetTextColor(K.A[1], K.A[2], K.A[3])
         cell:SetScript("OnClick", function(s, button)
             if not s.info then return end
             if button == "RightButton" then dayMenu(s) else VC().EventCreate:Show(s.info, "PLAYER") end

@@ -515,17 +515,60 @@ local function nextEvent()
     local cur = now and C_Calendar.GetMonthInfo(0)
     if not (cur and cur.month == now.month and cur.year == now.year) then return nil end   -- never moves the calendar's month
     local hide = C.GetDB and C:GetDB().hideBlizzEvents
+    local nowUnix = time()
     for off = 0, 1 do
         local mi = C_Calendar.GetMonthInfo(off)
         if mi then
             for d = (off == 0 and now.monthDay or 1), (mi.numDays or 30) do
                 for _, e in ipairs(C.Events:GetEvents(off, d) or {}) do
                     local blizz = e.calendarType == "HOLIDAY" or e.calendarType == "SYSTEM" or e.calendarType == "RAID_LOCKOUT"
-                    if not (hide and blizz) then return e, off, d end
+                    -- an event that already started isn't "next" (holidays run all day: they stay). Its start is
+                    -- converted the way VoidCalendar shows it (realm / creator / per-event time zone).
+                    local past = false
+                    if not blizz and e.startYear and C.TimeUtil and C.TimeUtil.ServerEventToPlayerUnix then
+                        local key = ("%04d-%02d-%02d:%02d%02d:%s"):format(e.startYear or 0, e.startMonth or 0, e.startDay or 0,
+                            e.startHour or 0, e.startMin or 0, tostring(e.title or ""):sub(1, 32))
+                        local u = C.TimeUtil:ServerEventToPlayerUnix(e.startYear, e.startMonth, e.startDay,
+                            e.startHour or 0, e.startMin or 0, e.creator, key)
+                        past = u ~= nil and u < nowUnix
+                    end
+                    if not (hide and blizz) and not past then return e, off, d end
                 end
             end
         end
     end
+end
+-- "Today at 8:00 PM" in the time VoidCalendar shows ("My time" = the player's clock, else the server's).
+-- (Until 2026-12-05 it read e.startTime, which VoidCalendar's list doesn't have: no time was ever shown.)
+local function nextEventWhen(C, e, off, d)
+    local now = C_DateAndTime.GetCurrentCalendarTime()
+    local day, today, timeStr = d, now.monthDay, nil
+    -- A multi-day event (a holiday) reports its FIRST day's start on every day it runs: one that started
+    -- before this day is simply running ("On the 1st at 7:00 AM" on the 5th, seen 2026-12-05).
+    local mi = C_Calendar.GetMonthInfo(off)
+    local started = mi and e.startYear and not (e.startYear == mi.year and e.startMonth == mi.month and e.startDay == d)
+    if started then
+        if off == 0 and d == now.monthDay then return "Running now." end
+        return ("Runs on the %d%s."):format(d, (d == 1 or d == 21 or d == 31) and "st" or (d == 2 or d == 22) and "nd" or (d == 3 or d == 23) and "rd" or "th")
+    end
+    local useLocal = C.GetDB and C:GetDB().primaryTimeIs == "local"
+    if useLocal and C.TimeUtil and e.startYear then
+        local key = ("%04d-%02d-%02d:%02d%02d:%s"):format(e.startYear or 0, e.startMonth or 0, e.startDay or 0,
+            e.startHour or 0, e.startMin or 0, tostring(e.title or ""):sub(1, 32))
+        local u = C.TimeUtil:ServerEventToPlayerUnix(e.startYear, e.startMonth, e.startDay, e.startHour or 0, e.startMin or 0, e.creator, key)
+        if u then
+            local lt, tt = date("*t", u), date("*t")
+            local dd = math.floor((time({ year = lt.year, month = lt.month, day = lt.day, hour = 12 })
+                - time({ year = tt.year, month = tt.month, day = tt.day, hour = 12 })) / 86400 + 0.5)
+            day, today, off = lt.day, lt.day - dd, 0
+            timeStr = C.TimeUtil:FormatPlayerTime(u)
+        end
+    end
+    if not timeStr and e.startHour and C.TimeUtil then timeStr = C.TimeUtil:FormatServerTime(e.startHour, e.startMin or 0) end
+    local when = (off == 0 and day == today) and "Today" or (off == 0 and day == today + 1) and "Tomorrow"
+        or ("On the %d%s"):format(day, (day == 1 or day == 21 or day == 31) and "st" or (day == 2 or day == 22) and "nd" or (day == 3 or day == 23) and "rd" or "th")
+    if timeStr and timeStr ~= "" then when = when .. " at " .. timeStr end
+    return when .. "."
 end
 TILES[#TILES + 1] = {
     kind = "quest", title = "Calendar", icon = "Interface\\Icons\\INV_Misc_Note_01",
@@ -538,12 +581,7 @@ TILES[#TILES + 1] = {
     detail = function()
         local e, off, d = nextEvent()
         if not e then return "Guild events and holidays show here." end
-        local now = C_DateAndTime.GetCurrentCalendarTime()
-        local when = (off == 0 and d == now.monthDay) and "Today" or (off == 0 and d == now.monthDay + 1) and "Tomorrow"
-            or ("On the %d%s"):format(d, (d == 1 or d == 21 or d == 31) and "st" or (d == 2 or d == 22) and "nd" or (d == 3 or d == 23) and "rd" or "th")
-        local st = e.startTime
-        if st and st.hour then when = when .. (" at %d:%02d"):format(st.hour, st.minute or 0) end
-        return when .. "."
+        return nextEventWhen(_G.VoidCalendar, e, off, d)
     end,
 }
 
