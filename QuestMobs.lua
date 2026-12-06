@@ -473,25 +473,33 @@ local function DataQuests(npc)
                 local id = DATA_KINDS[r[1]] and npcOf(r[2])
                 if id then
                     dataMobQuests[id] = dataMobQuests[id] or {}
-                    table.insert(dataMobQuests[id], qid)
+                    table.insert(dataMobQuests[id], { qid = qid, kind = r[1], item = r[3] })
                 end
             end
         end
     end
     local out
-    for _, qid in ipairs(dataMobQuests[npc] or {}) do
+    for _, e in ipairs(dataMobQuests[npc] or {}) do
         -- only while it's in your log and not done yet
+        local qid = e.qid
         local inLog = safe(C_QuestLog.GetLogIndexForQuestID, qid)
         if inLog and not secret(inLog) and inLog > 0 and not safe(C_QuestLog.IsComplete, qid) then
             local title = safe(C_QuestLog.GetTitleForQuestID, qid)
             if title and not secret(title) then
+                -- what it's for, in words (the user, 2026-12-06: Dredge Strikers had the sword "but i dont have a
+                -- quest for them" -- Kitchen Assistance asks for dumplings cooked from the Sandworm Meat they drop)
+                local item = (e.item or 0) > 0 and ItemName(e.item) or nil
+                local tip = (e.kind == "r" and item and ("Drops %s for %s"):format(item, title))
+                    or (e.kind == "u" and ("Use your quest item on it: %s"):format(title))
+                    or ("Counts for " .. title)
                 out = out or {}
-                out[#out + 1] = { quest = title, text = "for " .. title }
+                out[#out + 1] = { quest = title, text = "for " .. title, tip = tip }   -- text: what Learn saves
             end
         end
     end
     return out
 end
+M.DataQuests = DataQuests   -- (offline test)
 
 -- a quest in your log by its title (the nameplate tooltip names quests by title)
 local function QuestIDByTitle(title)
@@ -706,6 +714,23 @@ local function Mark(unit)
         local npc = NpcID(unit)
         if npc and name and IsQuestMob(npc) then Sight(unit, npc, name, nil) end
     end
+end
+
+-- The sword's reason, on the mob's tooltip: only for mobs the game's own tooltip doesn't tie to the quest (it
+-- names its objective mobs itself); "Drops Sandworm Meat for Kitchen Assistance".
+local function TipLine(tt)
+    if tt ~= GameTooltip or not Enabled() then return end
+    local _, unit = tt:GetUnit()
+    if not unit or secret(unit) or UnitIsPlayer(unit) or QuestInfo(unit) then return end
+    local npc = NpcID(unit)
+    for _, q in ipairs((npc and DataQuests(npc)) or {}) do
+        tt:AddLine("|TInterface\\Cursor\\Attack:0|t " .. (q.tip or q.text), 1, 0.85, 0.2, true)
+    end
+end
+if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Unit then
+    TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt) pcall(TipLine, tt) end)
+elseif GameTooltip and GameTooltip.HookScript then
+    GameTooltip:HookScript("OnTooltipSetUnit", function(tt) pcall(TipLine, tt) end)
 end
 
 local function Unmark(unit)

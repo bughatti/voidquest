@@ -1,5 +1,10 @@
 # VoidQuest Changelog
 
+## 0.3.58 — 2026-12-06
+
+- **WoW Forever: the quest sword says why.** Some mobs get the gold sword because they drop something a quest needs even though the quest never names them (Dredge Strikers in Silithus drop the Sandworm Meat that Kitchen Assistance's dumplings are cooked from). Their tooltip now says so: "Drops Sandworm Meat for Kitchen Assistance".
+- **WoW Forever: which quests need a raid.** VoidQuest now knows the quests that need a raid even when you hand them in outside one (Head of Onyxia in Orgrimmar, the Brood of Nozdormu quests in Tanaris, the Thunderfury chain), from VoidDB. VoidGear uses it to keep raid rewards off its Quest upgrades while WoW Forever has no raids open.
+
 ## 0.3.57 — 2026-12-05
 
 - **VoidHub window, calendar pages (with VoidCalendar):** with "My time" on, events sit on their date in your time (a 12 AM raid showed a day late). The month view's "+N more" no longer hides under the third event. The Start page's next event shows its time, skips events that already started, and says "Running now" for holidays under way.
