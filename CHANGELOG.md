@@ -1,5 +1,9 @@
 # VoidQuest Changelog
 
+## 0.3.59 — 2026-12-07
+
+- **WoW Forever: gear set data for VoidGear's new Gear sets tab.** Every set on WoW Forever with where each piece comes from (dungeon drops with their chance, quests, vendors with the rank or standing they need, crafting), plus the reputation and PvP vendors' other gear. VoidGear 1.3.14 shows it.
+
 ## 0.3.58 — 2026-12-06
 
 - **WoW Forever: the quest sword says why.** Some mobs get the gold sword because they drop something a quest needs even though the quest never names them (Dredge Strikers in Silithus drop the Sandworm Meat that Kitchen Assistance's dumplings are cooked from). Their tooltip now says so: "Drops Sandworm Meat for Kitchen Assistance".
