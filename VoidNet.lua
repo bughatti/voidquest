@@ -58,7 +58,9 @@ VN.HEARD_LIVE   = 7200               -- someone who sent us an addon's prefix co
 VN.EXPLORE      = 0.25               -- chance a full pick trades one known user for one other member
 VN.SEEN_LIVE    = 7200               -- a one-channel read older than this no longer proves "new version"
 VN.MAX_SLOT     = 3
-VN.PING_EVERY, VN.PING_TRIES, VN.PING_WAIT = 30, 3, 30
+-- 5 pings a minute apart (the user, 2026-12-07: was 3 x 30 s; a Void player in a long boss fight, whispers held back,
+-- missed them and read as a hijacker, moving everyone to backups a griefer could squat)
+VN.PING_EVERY, VN.PING_TRIES, VN.PING_WAIT = 60, 5, 60
 VN.PINGERS      = 8                  -- about this many clients check a new owner at once (the rest wait, see Guard)
 VN.PING_LATER, VN.PING_SPREAD = 120, 900   -- the others check from 2 minutes on, spread over 15 minutes
 VN.CHECK_SOON   = 30                 -- told "we moved": check the owner within this many seconds
@@ -147,7 +149,22 @@ function VN.BuildCore()
         end
         self.state.stamp = now
     end
-    function C:Hostile(name) local h = name and self.state.hostile[name]; return h and (time() - (tonumber(h.t) or 0) <= VN.HOSTILE_FOR) or false end
+    -- Hostile = a mark that ACTS (whispers dropped, owner left, shared, banned). A SOFT mark (MarkSoft: only inferred)
+    -- is just a Suspect: never handed the channel, nothing else (the user, 2026-12-07: "make sure we are not marking
+    -- or banning people innocently"; Sol: a soft mark had blocked pings and answers, so a suspect owner "never
+    -- answered" and the network moved).
+    function C:Hostile(name)
+        local h = name and self.state.hostile[name]
+        if not (h and not h.soft and time() - (tonumber(h.t) or 0) <= VN.HOSTILE_FOR) then return false end
+        -- heard on the network AFTER the mark (a merged save, an answer): a Void client, the mark was wrong (Sol 12-07)
+        local p = tonumber(self.state.peers[name])
+        if p and p > (tonumber(h.t) or 0) then return false end
+        return true
+    end
+    function C:Suspect(name)
+        local h = name and self.state.hostile[name]
+        return h and (time() - (tonumber(h.t) or 0) <= VN.HOSTILE_FOR) or false
+    end
     function C:Fresh(name, within)
         local t = name and not self:Hostile(name) and self.state.peers[name]
         return t and time() - t < (within or VN.PEER_FRESH) or false
@@ -196,12 +213,21 @@ function VN.BuildCore()
                 for n, h in pairs(type(saved.hostile) == "table" and saved.hostile or {}) do
                     local cur = st.hostile[n]
                     if type(h) == "table" and (tonumber(h.t) or 0) > (type(cur) == "table" and tonumber(cur.t) or 0) then st.hostile[n] = h end
+                    -- marks a test build of 12-07 saved from mere inference (a moderator made by hand, a refusal after a
+                    -- power change) load as SOFT, never as marks that act (Sol)
+                    local why = type(h) == "table" and h.why
+                    if why == "made someone moderator" or why == "made moderator by hand"
+                        or why == "refused us right after gaining power" then h.soft = true end
                 end
                 if saved.helpPopup then st.helpPopup = true end
                 if stamp > (self.newest or 0) then   -- the newest save's backup slot and log
                     self.newest = stamp
                     st.slot = type(saved.slot) == "table" and saved.slot or nil   -- the newest save's, even "none"
                     st.log = type(saved.log) == "table" and saved.log or st.log
+                    -- the hour's fallback and the channels that refused us (2026-12-07; Sol: they were never merged,
+                    -- so a /reload walked the refused backups again)
+                    st.lastResort = tonumber(saved.lastResort)
+                    st.refused = type(saved.refused) == "table" and saved.refused or nil
                 end
             end
             self.dbs[#self.dbs + 1] = db
@@ -316,11 +342,58 @@ function VN.BuildCore()
             pcall(self.retry.RegisterEvent, self.retry, "ADDON_RESTRICTION_STATE_CHANGED")
             return
         end
+        local leaving = false
         for _, old in ipairs(self:OldChannels()) do
-            if joinedTo(old) then LeaveChannelByName(old) end
+            if joinedTo(old) then LeaveChannelByName(old); leaving = true end
         end
-        if not joinedTo(self.channel) then JoinTemporaryChannel(self.channel, self.pw) end
+        if not leaving then return self:JoinNow() end
+        -- The server takes a moment to let us go, and a join sent before that was refused (NOT_ALLOWED_IN_CHANNEL),
+        -- which read as "banned": the user, 2026-12-07, every backup of the hour "refused" in 33 s, then "blocked"
+        -- until a /reload. Join once the old ones are really gone (checked every 0.5 s, 6 s at most).
+        local want, tries = self.channel, 0
+        local function after()
+            if self.channel ~= want then return end   -- moved on meanwhile: that move joins
+            tries = tries + 1
+            for _, old in ipairs(self:OldChannels()) do
+                if joinedTo(old) and tries < 12 then return C_Timer.After(0.5, after) end
+            end
+            self:JoinNow()
+        end
+        C_Timer.After(0.5, after)
+    end
+    function C:JoinNow()
+        if chatLocked() then return self:Join() end   -- (Join waits for the lockdown to end)
+        if not joinedTo(self.channel) then
+            self.joinedAt = time()
+            JoinTemporaryChannel(self.channel, self.pw)
+        end
         hideFromChat(self.channel)
+        -- check it a little later even with no notice: the game sends none for a channel it already lists as refused
+        -- (2026-12-07: after a /reload onto a refused backup nothing ever checked it again). From the join itself, so
+        -- a join a lockdown held back gets its check too (Sol).
+        local ch = self.channel
+        C_Timer.After(12, function() if self.channel == ch and not chatLocked() then self:Guard() end end)
+    end
+    -- Refused right after our own join: once more before it counts (leave the refused entry, join again).
+    -- -> true when a retry was started
+    function C:RetryJoin()
+        self.retried = self.retried or {}
+        local ch = self.channel
+        if self.retried[ch] or time() - (self.joinedAt or 0) > 60 then return false end
+        self.retried[ch] = true
+        self.retrying = ch   -- other checks wait for it (Sol 12-07: a second Guard moved on mid-retry)
+        log("RETRY", "refused right after joining")
+        -- a refused channel can still be listed (disabled) while GetChannelName says 0: leave it either way
+        if joinedTo(ch) or Net.Blocked(ch) then LeaveChannelByName(ch) end
+        C_Timer.After(3, function()
+            if self.channel ~= ch then self.retrying = nil return end
+            self:JoinNow()
+            C_Timer.After(5, function()
+                if self.retrying == ch then self.retrying = nil end
+                if self.channel == ch then self:Guard() end
+            end)
+        end)
+        return true
     end
 
     -- the guard's own whispers (VOIDNET prefix): paced, guard traffic first, held through a lockdown
@@ -387,23 +460,73 @@ function VN.BuildCore()
         for name in pairs(self.state.peers) do tell(name) end
     end
 
+    -- the hour's channels that refused us (a ban / another password), kept for a /reload this hour
+    function C:RefusedHere()
+        local r = self.state.refused
+        if type(r) ~= "table" or r.hour ~= self.hour or type(r.slots) ~= "table" then
+            r = { hour = self.hour, slots = {} }
+            self.state.refused = r
+        end
+        return r.slots
+    end
+
     function C:Move(reason)
-        if self.slot >= VN.MAX_SLOT then
-            if not self.G.stuck then self.G.stuck = true; log("NO_BACKUP_LEFT", reason) end
+        local refused = self:RefusedHere()
+        if reason == "refused" then refused[self.slot] = true end
+        if self.lastResort ~= self.hour and self.slot < VN.MAX_SLOT then
+            log("MOVED", reason)
+            local to = self.slot + 1
+            self:TellMoved(to)
+            self:SwitchTo(self.hour, to)
+            self.G.moves = (self.G.moves or 0) + 1
             return
         end
-        log("MOVED", reason)
-        local to = self.slot + 1
-        self:TellMoved(to)
-        self:SwitchTo(self.hour, to)
-        self.G.moves = (self.G.moves or 0) + 1
+        -- Every backup refused us or was taken, or the channel we fell back to refuses us now. 2026-12-07, live: the
+        -- main channel's moderator (Burnie) banned the user, backups 2 and 3 refused him, and only backup 1 (a quiet
+        -- owner) would have let him in; "blocked" for the rest of the hour. Fall back to the first of the hour's
+        -- channels that hasn't refused us, and stay: a quiet or hostile owner or "we moved" won't move us again this
+        -- hour. All four refusing = "blocked", tried again every 5 minutes.
+        for s = 0, VN.MAX_SLOT do
+            if not refused[s] and s ~= self.slot then
+                self.lastResort = self.hour
+                self.state.lastResort = self.hour   -- kept for a /reload this hour (Sol: it walked the backups again)
+                log("FALLBACK", reason, tostring(s))
+                self:SwitchTo(self.hour, s)
+                return
+            end
+        end
+        if self.lastResort ~= self.hour then self.lastResort, self.state.lastResort = self.hour, self.hour end
+        if not self.G.stuck then self.G.stuck = true; self.G.stuckAt = time(); log("NO_BACKUP_LEFT", reason) end
     end
 
     function C:Guard()
         if not self.channel then return end
-        if Net.Blocked(self.channel) or Net.Refused(self.channel) then return self:Move("refused") end
+        if self.retrying == self.channel then return end   -- a retry of this channel is under way
+        if Net.Blocked(self.channel) or Net.Refused(self.channel) then
+            -- refused while settled in it (not a fresh join: the leave/join race), soon after someone gained power
+            -- there: they put us out. Marked here only (one player's view; nothing shared)
+            local p = self.power
+            -- (this channel's, never a Void player heard from: Sol 12-07)
+            if p and p.ch == self.channel and time() - p.at <= 120 and time() - (self.joinedAt or 0) > 60
+                and p.name ~= self.me and not self:Fresh(p.name) then
+                self.power = nil
+                self:MarkSoft(p.name, "refused us right after gaining power")
+            end
+            if self:RetryJoin() then return end
+            self.recovering = nil
+            return self:Move("refused")
+        end
+        if self.recovering and self.G.stuck then   -- the 5-minute retry got in: sharing again
+            self.G.stuck, self.G.stuckAt, self.recovering = nil, nil, nil
+            log("RECOVERED", "joined after all")
+        end
         local o = self.owner
-        if o and self:Hostile(o) then return self:Move("owner is hostile") end
+        if o and self:HardHostile(o) then
+            -- back on the main channel after every backup: nowhere better to go; staying in still finds players (Sol)
+            if self.lastResort == self.hour then return end
+            return self:Move("owner is hostile")
+        end
+        if o == self.me then self:BanHostiles() end
         if not o or o == self.me or self:Fresh(o) then return end
         local now = time()
         local p = self.pinged[o]
@@ -446,7 +569,12 @@ function VN.BuildCore()
             return
         end
         if p.n >= VN.PING_TRIES then
-            if now - p.at >= VN.PING_WAIT then return self:Move("owner never answered") end
+            -- back on the main channel after every backup refused us (2026-12-07): a quiet owner is no reason to leave
+            -- it again this hour (staying beats "blocked")
+            if now - p.at >= VN.PING_WAIT then
+                if self.lastResort == self.hour then return end
+                return self:Move("owner never answered")
+            end
             return
         end
         if now - p.at < VN.PING_EVERY then return end
@@ -520,7 +648,7 @@ function VN.BuildCore()
         for _, name in ipairs(self.main.roster or {}) do cands[#cands + 1] = name end
         for _, name in ipairs(self:FreshList()) do if self:IsMember(name) then cands[#cands + 1] = name end end
         for _, name in ipairs(cands) do
-            if name ~= self.me and self:Fresh(name) then
+            if name ~= self.me and self:Fresh(name) and not self:Suspect(name) then   -- never a suspect (soft mark)
                 if C_ChatInfo and C_ChatInfo.SendAddonMessage then
                     pcall(C_ChatInfo.SendAddonMessage, VN.PREFIX, ("W:%d:%d"):format(self.slot, self.hour), "WHISPER", name)
                 end
@@ -537,17 +665,119 @@ function VN.BuildCore()
         if C_UI and C_UI.Reload then pcall(hooksecurefunc, C_UI, "Reload", reloading) end
     end
 
+    -- Mark a player hostile ourselves; share = tell the network ("H", the 3-witness rule applies on their side)
+    -- A SOFT mark from what we only infer (a moderator made by hand, a refusal right after someone gained power): on
+    -- this client only. It isn't shared, never moves us off a channel and never gets anyone banned; it only means we
+    -- don't trust that player (no answers, no hand-over). The user, 2026-12-07: our own race + the game keeping a
+    -- refused channel dead for the session explained most of the day, and a missed OWNER_CHANGED could make the
+    -- moderator rule hit an innocent player. Hard marks (the game naming a kick / ban / password change) do the rest.
+    function C:MarkSoft(who, why)
+        who = Net.Canon(who)
+        if not validName(who) or who == self.me or self:Suspect(who) then return end
+        self.state.hostile[who] = { t = time(), why = why, own = true, soft = true }
+        log("SUSPECT", who, why)
+    end
+    -- a mark that acts: the game named the act (Witness) or 3 Void players did (OnHostileReport)
+    function C:HardHostile(name) return self:Hostile(name) end
+
+    -- We own the channel: ban the marked hijackers in it (the user, 2026-12-07: "do both"), so they can't take it over
+    -- or put Void players out. One every 2 s, each once per channel, never ourselves. Whether the game lets an addon
+    -- ban on WoW Forever is checked live (BANNED_HOSTILE in the log says if the call failed).
+    C.banned = {}
+    function C:BanHostiles()
+        if self.owner ~= self.me or self.banning or chatLocked() or type(ChannelBan) ~= "function" then return end
+        local ch = self.channel
+        for _, name in ipairs(self.main.roster or {}) do
+            local key = ch .. "|" .. name
+            -- never a Void player we have heard from this hour: banning one by mistake costs the network a member
+            if name ~= self.me and self:HardHostile(name) and not self:Fresh(name) and not self.banned[key] then
+                self.banned[key] = true
+                self.banning = true
+                local ok = pcall(ChannelBan, ch, name)
+                log("BANNED_HOSTILE", name, ok and "asked" or "failed")
+                C_Timer.After(2, function()
+                    self.banning = nil
+                    if self.channel == ch then self:BanHostiles() end
+                end)
+                return
+            end
+        end
+    end
+
+    -- Who gained power in our channel lately (owner or a moderator): a refusal soon after points at them
+    C.power = nil   -- { name, at }
+    C.ownerAt = {}  -- [name] = time() of its OWNER_CHANGED
+    -- SET_MODERATOR names only a first name. The server makes the NEW OWNER a moderator itself (same second as
+    -- OWNER_CHANGED), and VoidNet never names moderators: anyone else made one was made by hand, by the owner, against
+    -- the network (2026-12-07, live: "Burnie" made moderator at 18:00:31 with no owner change; the user was refused
+    -- 21 s later). The owner gets a SOFT mark (this client only, see MarkSoft). CAREFUL (VoidBounty 0.3.4 -> 0.3.5, 11-14): when an owner leaves, the server
+    -- sends SET_MODERATOR <first name> THEN OWNER_CHANGED <full name>; reading SET_MODERATOR alone as hostile split
+    -- the network every hour. So: checked 10 s later, never the owner by then, never a Void player we've heard from
+    -- (Void clients never name moderators: on one of them it's the server's own doing).
+    -- Only the OWNER who did it is marked (Sol 12-07): a hijacker can promote any innocent member, so the moderator
+    -- itself is just remembered (self.power: a refusal soon after points at it, here only). The owner is the one at
+    -- the time of the notice, not 10 s later (ownership can pass meanwhile).
+    function C:ModeratorSet(first)
+        local ch, ownerThen = self.channel, self.owner
+        C_Timer.After(10, function()
+            if self.channel ~= ch then return end
+            local full = self:ByFirstName(first)
+            if not full or full == self.me or self:Fresh(full) then return end
+            if full == self.owner or time() - (self.ownerAt[full] or -100) <= 15 then return end   -- the new owner
+            if ownerThen and ownerThen ~= self.me and ownerThen ~= full and not self:Fresh(ownerThen) then
+                self:MarkSoft(ownerThen, "made someone moderator")
+            end
+            self.power = { name = full, at = time(), ch = ch }
+        end)
+    end
+
     -- a hostile act we saw ourselves (the game names who): marked at once, and the network is told
     function C:Witness(kind, a2, a5)
         local who, why
         if kind == "PLAYER_BANNED" or kind == "PLAYER_KICKED" then
             who, why = a5, kind == "PLAYER_BANNED" and "banned a player" or "kicked a player"
+            -- a Void owner banning a marked hijacker (BanHostiles) is the network defending itself, not an attack (Sol
+            -- 12-07): not when the one put out is marked here, nor when a Void player we've heard from did it
+            local target = Net.Canon(a2)
+            if (target and self:Hostile(target)) or (Net.Canon(a5) and self:Fresh(Net.Canon(a5))) then return end
         elseif kind == "PASSWORD_CHANGED" then
             who, why = a2, "changed the password"
         end
         -- NOT SET_MODERATOR: the server names a moderator itself when an owner leaves (VoidBounty 0.3.5)
         who = Net.Canon(who)
-        if not validName(who) or who == self.me or self:Hostile(who) then return end
+        if not validName(who) or who == self.me or self:HardHostile(who) then return end
+        -- Ask first (the user, 2026-12-07: "make sure we are not marking or banning people innocently"): a Void
+        -- client answers this check by itself, and Void clients only ban marked hijackers (BanHostiles). One we
+        -- haven't heard from this hour could be a Void owner defending the channel; no answer in 3 minutes = not one.
+        self.asking = self.asking or {}
+        if self.asking[who] then return end
+        self.asking[who] = { at = time() }
+        log("ASKED", who, why)
+        self:Send(who, "O:0")
+        -- 10 minutes to answer; while whispers are held back (a fight, a busy queue) asked again and waited longer
+        -- (Sol: a boss fight outlasted 3 minutes). Any answer counts, member list or not (OnMessage).
+        local function decide(tries)
+            local a = self.asking[who]
+            if not a then return end
+            if a.answered or self:Fresh(who) then
+                self.asking[who] = nil
+                log("NOT_HOSTILE", who, "answered: a Void player")
+                return
+            end
+            -- asked again every 5 minutes, ~30 minutes in all: THEIR whispers can be held back for a long boss fight
+            -- too, which we can't see (Sol 12-07); a mark that comes half an hour late still lasts its 24 hours
+            if tries < 4 then
+                self:Send(who, "O:0")
+                return C_Timer.After(300, function() decide(tries + 1) end)
+            end
+            self.asking[who] = nil
+            self:MarkHard(who, why, kind)
+        end
+        C_Timer.After(600, function() decide(0) end)
+    end
+
+    function C:MarkHard(who, why, kind)
+        if not validName(who) or who == self.me or self:HardHostile(who) or self:Fresh(who) then return end
         self.state.hostile[who] = { t = time(), why = why, own = true }
         log("HOSTILE", who, why)
         local told = {}
@@ -563,12 +793,16 @@ function VN.BuildCore()
     function C:OnHostileReport(sender, who, kind, h)
         if not (validName(who) and kind and (kind == "PLAYER_BANNED" or kind == "PLAYER_KICKED" or kind == "PASSWORD_CHANGED")) then return end
         if tonumber(h) ~= self.hour and tonumber(h) ~= self.hour - 1 then return end
-        if who == self.me or self:Hostile(who) then return end
+        -- a Void player we've heard from this hour is never marked from reports (only Void clients answer checks)
+        if who == self.me or self:HardHostile(who) or self:Fresh(who) then return end
         local w = self.witness[who] or {}
         self.witness[who] = w
         w[sender] = time()
+        -- only this hour's reports count toward the 3 (Sol 12-07: expired ones waiting for the next prune counted)
         local n = 0
-        for _ in pairs(w) do n = n + 1 end
+        for s, t in pairs(w) do
+            if time() - t <= 3600 then n = n + 1 else w[s] = nil end
+        end
         if n >= VN.WITNESSES then
             self.state.hostile[who] = { t = time(), why = "reported by " .. n .. " Void players" }
             log("HOSTILE_REPORTED", who, tostring(n))
@@ -577,6 +811,8 @@ function VN.BuildCore()
     end
 
     function C:OnMessage(msg, sender)
+        -- an answer from a player we asked before marking (Witness): a Void client, whatever list it is or isn't on
+        if msg == "o" and self.asking and self.asking[sender] then self.asking[sender].answered = true end
         local knew = self:Fresh(sender)
         local tag = msg:match("^(%a):")
         if not tag and msg ~= "o" then return end
@@ -591,6 +827,7 @@ function VN.BuildCore()
             local s, h = msg:match("^M:(%d):(%d+)$")
             s, h = tonumber(s), tonumber(h)
             if not (s and h) or h ~= self.hour or s <= self.slot or s > VN.MAX_SLOT then return end
+            if self.lastResort == self.hour then return end   -- back on the main channel for the hour: stay
             -- only from a player who was in our channel at the last read; to move, also heard from before this message
             local mate = false
             for _, n in ipairs(self.main.roster or {}) do if n == sender then mate = true break end end
@@ -604,7 +841,7 @@ function VN.BuildCore()
             -- doubt = our ping has gone unanswered for PING_EVERY s (not merely sent: one member's "we moved" pulls our
             -- check forward, and its second one must not move us before the owner could answer; Sol review 11-26)
             local pp = o and self.pinged[o]
-            local doubt = o and o ~= self.me and ((pp and pp.n > 0 and pp.first and time() - pp.first >= VN.PING_EVERY) or self:Hostile(o))
+            local doubt = o and o ~= self.me and ((pp and pp.n > 0 and pp.first and time() - pp.first >= VN.PING_EVERY) or self:HardHostile(o))
             if not (doubt and s == self.slot + 1) then   -- one voice moves us one step at most (Sol re-check)
                 self.votes = (self.votes and self.votes.h == h and self.votes.s0 == self.slot) and self.votes
                     or { h = h, s0 = self.slot, by = {} }
@@ -667,7 +904,15 @@ function VN.BuildCore()
             if secret(a1) or secret(a2) or secret(a5) or secret(a9) or type(a1) ~= "string" or not C:Ours(a9) then return end
             log(a1, type(a2) == "string" and a2 or nil, type(a5) == "string" and a5 ~= "" and a5 or nil)
             if type(a9) == "string" and a9:lower() == C.channel:lower() then
-                if a1 == "OWNER_CHANGED" then C:SetOwner(a2, true)
+                if a1 == "OWNER_CHANGED" then
+                    local full = Net.Canon(a2)
+                    if full then
+                        C.ownerAt[full] = time()
+                        if full ~= C.me then C.power = { name = full, at = time(), ch = C.channel } end
+                    end
+                    C:SetOwner(a2, true)
+                elseif a1 == "SET_MODERATOR" and type(a2) == "string" then
+                    C:ModeratorSet(a2)
                 elseif a1 == "CHANNEL_OWNER" then
                     -- "Channel owner is X" names only the FIRST name (live 11-17: "Ana", not "Ana Brightwood"):
                     -- taken only when exactly one member of our list has it, else a /owner typed by anyone could
@@ -706,6 +951,8 @@ function VN.BuildCore()
             local k = self.state.slot
             local s0 = type(k) == "table" and tonumber(k.hour) == self.hour and tonumber(k.slot) or 0
             if s0 ~= math.floor(s0) or s0 < 0 or s0 > VN.MAX_SLOT then s0 = 0 end
+            -- fell back this hour (FALLBACK): stay on the channel we fell back to (its slot is the saved one)
+            if tonumber(self.state.lastResort) == self.hour then self.lastResort = self.hour end
             if s0 > 0 and self.slot == 0 and hourNow() == self.hour then
                 self.slot = s0
                 self.channel, self.pw = channelFor(self.hour, s0)
@@ -717,11 +964,26 @@ function VN.BuildCore()
         -- on the hour (server time) everyone moves to the new hour's main channel together; every 15 s
         C_Timer.NewTicker(15, function()
             local h = hourNow()
-            if h ~= self.hour then self.G.stuck = nil; self:SwitchTo(h, 0) end
+            if h ~= self.hour then self.G.stuck, self.G.stuckAt = nil, nil; self:SwitchTo(h, 0); return end
+            -- every backup refused: try the last one again every 5 minutes instead of waiting for the hour (or a
+            -- /reload: 2026-12-07); a real ban just refuses again
+            -- (only while the channel really refuses us: a hostile or quiet owner is no reason to leave and rejoin, Sol)
+            if self.G.stuck and time() - (self.G.stuckAt or 0) >= 300
+                and (Net.Blocked(self.channel) or Net.Refused(self.channel)) then
+                self.G.stuckAt = time()
+                self.retried = {}
+                self.joinedAt = time()
+                self.recovering = true
+                self:RetryJoin()
+            end
         end)
         C_Timer.NewTicker(300, function() self.main:RequestRoster(false); self:Prune() end)
         -- the owner re-reads members every minute: it must know who can take the channel when it logs out
-        C_Timer.NewTicker(60, function() if self.owner == self.me then self.main:RequestRoster(true) end end)
+        C_Timer.NewTicker(60, function()
+            if self.owner ~= self.me then return end
+            self.main:RequestRoster(true)
+            C_Timer.After(3, function() self:BanHostiles() end)   -- marked hijackers who joined meanwhile
+        end)
     end
     return C
 end
