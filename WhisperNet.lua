@@ -366,13 +366,27 @@ function Net.Refused(channel)
     return type(channel) == "string" and refused[channel:lower()] or nil
 end
 
--- "blocked" for the players box while the game won't let us into the channel, else nil.
+-- VoidNet is trying a "not allowed" channel again (2026-12-08, live: the game turns us away from a channel for a
+-- moment right after a loading screen; it isn't a ban)
+local function rejoining(channel)
+    local core = rawget(_G, "VoidNetCore")
+    return type(core) == "table" and type(core.Rejoining) == "function" and core:Rejoining(channel) or false
+end
+
+-- "blocked" for the players box while the game won't let us into the channel ("rejoining..." while VoidNet tries
+-- it again), else nil.
 function Net.BlockNote(channel)
-    if Net.Blocked(channel) or Net.Refused(channel) then return "blocked" end
+    if Net.Refused(channel) then return "blocked" end
+    -- (between tries we're out of the channel, so it isn't listed as refused: still "rejoining...")
+    if rejoining(channel) then return "rejoining..." end
+    if Net.Blocked(channel) then return "blocked" end
 end
 
 -- One line saying why, for the addon's /net command (nil when nothing is wrong).
 function Net.BlockReason(channel)
+    if not Net.Refused(channel) and rejoining(channel) then
+        return ("the game turned you away from %s for a moment (it does that right after a loading screen); trying it again."):format(channel)
+    end
     if Net.Blocked(channel) then
         return ("the game won't let you into %s (its owner banned this character). Sharing can't count or reach players until that's lifted."):format(channel)
     end

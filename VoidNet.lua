@@ -49,7 +49,7 @@ if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.l
 local _, ns = ...
 local VN = {}
 ns.VoidNet = VN
-local VERSION = 2
+local VERSION = 3   -- 3 (2026-12-08): "not allowed" = try the same channel again before moving on
 
 VN.TAG, VN.SALT = "Vn", 52817        -- the one channel (hourly, per faction; salt + slot for the backups)
 VN.PREFIX       = "VOIDNET"          -- the guard's own messages: O ping, o answer, M moved, H hostile seen
@@ -72,6 +72,11 @@ VN.WITNESSES    = 3                  -- different Void players who must report t
 VN.TELL         = 12                 -- players told "we moved"
 VN.SPREAD       = 12                 -- players told "hostile seen"
 VN.SEND_EVERY   = 1.1                -- the game allows ~1 a second per prefix
+-- "not allowed in channel" with no ban or password behind it: try the same channel again after these waits (s)
+-- before it counts as refused. 2026-12-08, live: right after a loading screen the game turned us away from the
+-- channel we'd been in for 40 minutes, the backup too, then let us back in; the guard had read it as a ban and
+-- used up every backup in 30 s: "blocked" until the next hour.
+VN.SOFT_WAIT    = { 20, 40, 80 }
 
 local function secret(v) return issecretvalue and issecretvalue(v) or false end
 local function hourNow()
@@ -131,6 +136,13 @@ function VN.BuildCore()
 
     local function log(kind, a, b)
         local l = C.state.log
+        -- the same line again within 10 s is counted on the last one (2026-12-08: 15 "invalid name" notices in
+        -- 4 s would have pushed the earlier story out of the 50 kept)
+        local last = l[#l]
+        if last and last.k == kind and last.a == a and last.b == b and last.ch == C.channel and time() - (last.t or 0) <= 10 then
+            last.n = (last.n or 1) + 1
+            return
+        end
         l[#l + 1] = { t = time(), k = kind, a = a, b = b, ch = C.channel }
         while #l > 50 do table.remove(l, 1) end
     end
@@ -374,26 +386,45 @@ function VN.BuildCore()
         local ch = self.channel
         C_Timer.After(12, function() if self.channel == ch and not chatLocked() then self:Guard() end end)
     end
-    -- Refused right after our own join: once more before it counts (leave the refused entry, join again).
-    -- -> true when a retry was started
-    function C:RetryJoin()
+    -- Refused: try the same channel again before it counts (leave the refused entry, join again). -> true when a
+    -- retry was started.
+    --   * soft (no ban or password behind it: "not allowed", or listed as refused with no notice): up to
+    --     #VN.SOFT_WAIT tries, after VN.SOFT_WAIT[n] s. 2026-12-08, live: right after a loading screen the game turned
+    --     us away from the channel we'd been in for 40 minutes (and the backup), then let us back in.
+    --   * hard (banned / another password): once, and only right after our own join (the 12-07 leave/join race).
+    -- Back in, the count starts over (Guard), so a later refusal gets its tries again.
+    function C:RetryJoin(soft)
         self.retried = self.retried or {}
         local ch = self.channel
-        if self.retried[ch] or time() - (self.joinedAt or 0) > 60 then return false end
-        self.retried[ch] = true
+        local n = tonumber(self.retried[ch]) or (self.retried[ch] and 1 or 0)
+        if soft then
+            if n >= #VN.SOFT_WAIT then return false end
+        elseif n >= 1 or time() - (self.joinedAt or 0) > 60 then
+            return false
+        end
+        n = n + 1
+        self.retried[ch] = n
         self.retrying = ch   -- other checks wait for it (Sol 12-07: a second Guard moved on mid-retry)
-        log("RETRY", "refused right after joining")
+        self.retrySoft = soft and ch or nil
+        log("RETRY", soft and "not allowed" or "refused right after joining", soft and tostring(n) or nil)
         -- a refused channel can still be listed (disabled) while GetChannelName says 0: leave it either way
         if joinedTo(ch) or Net.Blocked(ch) then LeaveChannelByName(ch) end
-        C_Timer.After(3, function()
-            if self.channel ~= ch then self.retrying = nil return end
+        C_Timer.After(soft and VN.SOFT_WAIT[n] or 3, function()
+            if self.channel ~= ch then
+                if self.retrying == ch then self.retrying, self.retrySoft = nil, nil end
+                return
+            end
             self:JoinNow()
             C_Timer.After(5, function()
-                if self.retrying == ch then self.retrying = nil end
+                if self.retrying == ch then self.retrying, self.retrySoft = nil, nil end
                 if self.channel == ch then self:Guard() end
             end)
         end)
         return true
+    end
+    -- for the players box: "rejoining..." instead of "blocked" while a soft retry of this channel runs
+    function C:Rejoining(ch)
+        return type(ch) == "string" and type(self.retrySoft) == "string" and self.retrySoft:lower() == ch:lower() or false
     end
 
     -- the guard's own whispers (VOIDNET prefix): paced, guard traffic first, held through a lockdown
@@ -503,8 +534,9 @@ function VN.BuildCore()
         if not self.channel then return end
         if self.retrying == self.channel then return end   -- a retry of this channel is under way
         if Net.Blocked(self.channel) or Net.Refused(self.channel) then
+            local hard = Net.Refused(self.channel)   -- banned / another password (the game said so)
             -- refused while settled in it (not a fresh join: the leave/join race), soon after someone gained power
-            -- there: they put us out. Marked here only (one player's view; nothing shared)
+            -- there: they put us out. Marked here only (one player's view; nothing shared; a soft mark never acts)
             local p = self.power
             -- (this channel's, never a Void player heard from: Sol 12-07)
             if p and p.ch == self.channel and time() - p.at <= 120 and time() - (self.joinedAt or 0) > 60
@@ -512,9 +544,14 @@ function VN.BuildCore()
                 self.power = nil
                 self:MarkSoft(p.name, "refused us right after gaining power")
             end
-            if self:RetryJoin() then return end
+            if self:RetryJoin(not hard) then return end
             self.recovering = nil
             return self:Move("refused")
+        end
+        -- in: a later refusal here gets its tries again
+        -- (really in, not just out of the list between a leave and a join)
+        if self.retried and self.retried[self.channel] and self.retrying ~= self.channel and joinedTo(self.channel) then
+            self.retried[self.channel] = nil
         end
         if self.recovering and self.G.stuck then   -- the 5-minute retry got in: sharing again
             self.G.stuck, self.G.stuckAt, self.recovering = nil, nil, nil
@@ -925,6 +962,11 @@ function VN.BuildCore()
         elseif e == "CHAT_MSG_CHANNEL_NOTICE" then
             -- refused at the door (banned / other password): on to the backup
             if secret(a1) or secret(a9) then return end
+            if a1 == "NOT_ALLOWED_IN_CHANNEL" or a1 == "WRONG_PASSWORD" or a1 == "BANNED" then
+                -- which refusal it was, in the saved log (2026-12-08: only another addon's log could tell)
+                local nm = type(a9) == "string" and a9 ~= "" and a9 or (type(a4) == "string" and not secret(a4) and a4:match("^%d+%.%s*(.+)$"))
+                if C:Ours(nm) then log("REFUSED", a1, nm) end
+            end
             if a1 == "NOT_ALLOWED_IN_CHANNEL" then C_Timer.After(2, function() C:Guard() end) return end
             if type(a9) == "string" and a9:lower() == C.channel:lower() and (a1 == "WRONG_PASSWORD" or a1 == "BANNED") then
                 C_Timer.After(1, function() C:Guard() end)
