@@ -50,6 +50,10 @@ end
 local function blizzTrackerNeeded()
     local inInst, instType = IsInInstance()
     if not (inInst and instType ~= "none") then return false end
+    -- battlegrounds and arenas: nothing of yours lives in Blizzard's tracker there (the score is the game's own bar
+    -- at the top, VoidHonor's box has the rest); your outdoor choice applies (the user, 2026-12-08: "why does the blizz
+    -- quest objectives keep popping up in bgs")
+    if instType == "pvp" or instType == "arena" then return false end
     local S = C_Scenario
     if S and S.IsInScenario then
         local ok, yes = pcall(S.IsInScenario)
@@ -4558,7 +4562,12 @@ function mod:Refresh()
     -- there (Alterac Valley, 2026-11-27: VoidQuest was half of all addon time, 1302 frames over 10 ms; the user: "my
     -- game appears to be laggy"). Keep the last drawing; leaving fires a zone change, which redraws.
     local _, instType = IsInInstance()
-    if instType == "pvp" or instType == "arena" then return end
+    if instType == "pvp" or instType == "arena" then
+        -- but Blizzard's tracker still gets its show / hide: after a /reload inside a battleground nothing else set it,
+        -- so it stayed up (the user, 2026-12-08). Once is enough: from then on its Show hook and the zone events keep it.
+        if not self._otfHooked then self:ApplyBlizzTracker() end
+        return
+    end
     local f = self:EnsurePanel()
     -- (not during a live resize redraw: dragging the grip IS holding the mouse over the panel)
     if not f._live and MouseHeldOver(f) and (not self._clickHoldAt or GetTime() - self._clickHoldAt < 2) then
