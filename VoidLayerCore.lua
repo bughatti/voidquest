@@ -520,6 +520,9 @@ function ns.LayerCoreBuild(owner)
     -- hop, 2026-11-10: the user stayed grouped after VoidLayer gave up, most likely a name-format mismatch)
     local hopGroupUntil, hopGroupSeen = 0, false
     local function leaveHopGroup(other)
+        -- solo already (the hop group ended, or never formed): LeaveParty would print "You aren't in a party."
+        -- (2026-12-12, live: the user saw that line at random; hopGroupUntil stays set when the group never formed)
+        if not IsInGroup() then hopGroupUntil = 0; return false end
         local two = (GetNumGroupMembers() or 0) <= 2 and not IsInRaid()
         if two and (inGroupWith(other) or now() < hopGroupUntil) and C_PartyInfo and C_PartyInfo.LeaveParty then
             hopGroupUntil = 0
