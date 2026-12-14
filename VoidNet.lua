@@ -49,7 +49,7 @@ if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.l
 local _, ns = ...
 local VN = {}
 ns.VoidNet = VN
-local VERSION = 4   -- 4 (2026-12-11): a retry that got back in reads the list at once (the box said "rejoining..." for up to 5 min); 3 (2026-12-08): "not allowed" = try the same channel again before moving on
+local VERSION = 5   -- 5 (2026-12-14): no channel leave / join while chat is locked (a fight blocked the retry's leave); 4 (2026-12-11): a retry that got back in reads the list at once (the box said "rejoining..." for up to 5 min); 3 (2026-12-08): "not allowed" = try the same channel again before moving on
 
 VN.TAG, VN.SALT = "Vn", 52817        -- the one channel (hourly, per faction; salt + slot for the backups)
 VN.PREFIX       = "VOIDNET"          -- the guard's own messages: O ping, o answer, M moved, H hostile seen
@@ -538,6 +538,10 @@ function VN.BuildCore()
         if not self.channel then return end
         if self.retrying == self.channel then return end   -- a retry of this channel is under way
         if Net.Blocked(self.channel) or Net.Refused(self.channel) then
+            -- no leave / join while the game holds chat (combat, some fights): it blocks LeaveChannelByName from an
+            -- addon (2026-12-13, live: a retry's 5 s re-check landed in a fight, ADDON_ACTION_BLOCKED). Join waits
+            -- for the lockdown to end, joins, and its own 12 s check brings us back here.
+            if chatLocked() then return self:Join() end
             local hard = Net.Refused(self.channel)   -- banned / another password (the game said so)
             -- refused while settled in it (not a fresh join: the leave/join race), soon after someone gained power
             -- there: they put us out. Marked here only (one player's view; nothing shared; a soft mark never acts)
@@ -1014,7 +1018,7 @@ function VN.BuildCore()
             -- every backup refused: try the last one again every 5 minutes instead of waiting for the hour (or a
             -- /reload: 2026-12-07); a real ban just refuses again
             -- (only while the channel really refuses us: a hostile or quiet owner is no reason to leave and rejoin, Sol)
-            if self.G.stuck and time() - (self.G.stuckAt or 0) >= 300
+            if self.G.stuck and time() - (self.G.stuckAt or 0) >= 300 and not chatLocked()
                 and (Net.Blocked(self.channel) or Net.Refused(self.channel)) then
                 self.G.stuckAt = time()
                 self.retried = {}
