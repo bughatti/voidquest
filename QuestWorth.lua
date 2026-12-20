@@ -8,7 +8,8 @@
 -- Two tooltip lines on a quest, each only when it has something to say:
 --   Chain:  "Rest of the chain: 4 quests, 11,050 XP. Leads to: Summon Succubus"
 --           (abilities, blue+ items you can use, mounts, keys found down the known chain;
---           "nothing lasting after it" when the chain is known and has none)
+--           "nothing lasting after it" when the chain is known and has none); a good bag counts
+--           whatever its colour (BagText)
 --   Faction (per faction it gives reputation with, at most 2):
 --           "Timbermaw Hold: 3 for you, best <item> at Revered (you: Friendly)"
 --           "Cenarion Circle: nothing for your Rogue (caster gear)"
@@ -433,6 +434,27 @@ end
 W.QuestKind = QuestKind
 local MAX_NODES = 200
 
+-- A bag worth having: "16-slot bag", or nil. Nearly every bag is green or white, so the blue+ rule below dropped them:
+-- the user, 2026-12-20, on the line that ends in the 16-slot Demon Hide Sack, was told "nothing lasting after it".
+-- 14+ slots always counts (bank and alts too); a smaller one only when it beats the smallest bag you wear. Quivers,
+-- soul bags and the like (family ~= 0) don't.
+local GOOD_BAG = 14
+local function BagText(id)
+    local b = VQ.ForeverBags and VQ.ForeverBags[id]
+    if not b or b[2] ~= 0 then return nil end
+    if b[1] < GOOD_BAG then
+        local small
+        for i = 1, 4 do
+            local n = C_Container and safe(C_Container.GetContainerNumSlots, i)
+            if type(n) ~= "number" or secret(n) then return nil end
+            small = math.min(small or n, n)
+        end
+        if b[1] <= small then return nil end
+    end
+    return b[1] .. "-slot bag"
+end
+W.BagText = BagText
+
 -- Payoffs of one quest for you: adds short texts to out. Returns true while some reward's
 -- item data is still loading (then the answer isn't final).
 local function Payoffs(qid, out)
@@ -455,7 +477,11 @@ local function Payoffs(qid, out)
         else
             local _, _, _, _, _, classID, subID = C_Item.GetItemInfoInstant(id)
             local special = classID == 13 or (classID == 15 and subID == 5)
-            if special or Quality(id) >= 3 then
+            local bag = BagText(id)
+            if bag then
+                local n = ItemName(id)
+                if n then out[#out + 1] = n .. " (" .. bag .. ")" else pending = true end
+            elseif special or Quality(id) >= 3 then
                 local k = Kind(id)
                 local n = ItemName(id)
                 if k == nil then pending = true elseif k == "mine" and n then out[#out + 1] = n end
@@ -625,7 +651,12 @@ local function ShowBox()
             local id = link and C_Item.GetItemInfoInstant(link)
             if id then
                 local k, why = Kind(id)
-                if k == nil then
+                local bag = BagText(id)
+                if bag then
+                    liveN = liveN + 1
+                    forMe[#forMe + 1] = (ItemLink(id) or link) .. " (" .. bag .. ")"
+                    good = true
+                elseif k == nil then
                     pending = true
                 elseif k ~= "other" then
                     liveN = liveN + 1

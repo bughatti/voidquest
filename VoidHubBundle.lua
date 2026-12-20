@@ -89,7 +89,7 @@ do
     -- 5: VoidCheatSheet is retail only (its WoW Forever sheets are in VoidDungeon, 2026-11-15): left
     --    out on WoW Forever again
     -- 7: right-click on the hub button opens the VoidHub window (Libs\VoidHub), Shift+right-click the older panel
-    local QUICK_VERSION = 7
+    local QUICK_VERSION = 8   -- 8 (2026-12-11): VoidCraft in the Professions group
     if (_G.__VoidQuickVersion or 0) < QUICK_VERSION then
         _G.__VoidQuickVersion = QUICK_VERSION
         local Q = {}
@@ -105,7 +105,7 @@ do
             { "VoidDungeon", "Dungeons", 1 },
             { "VoidLayer", "Layers", 1 }, { "VoidSweep", "Map radar", 1 },
             { "VoidGear", "Gear", 2 }, { "VoidBags", "Bags", 2 }, { "VoidAH", "Auction House", 2 },
-            { "VoidProf", "Professions", 3 }, { "VoidGather", "Gathering", 3 }, { "VoidFisher", "Fishing", 3 },
+            { "VoidProf", "Professions", 3 }, { "VoidCraft", "Crafting", 3 }, { "VoidGather", "Gathering", 3 }, { "VoidFisher", "Fishing", 3 },
             { "VoidBars", "Action bars", 4 }, { "VoidTank", "Tank tools", 4 },
             { "VoidSequencer", "Sequencer", 4 }, { "VoidPlates", "Nameplates", 4 },
             { "VoidFrames", "Party frames", 4 }, { "VoidCheatSheet", "Cheat sheets", 4, true },
@@ -526,9 +526,11 @@ local KNOWN_VOID_ADDONS = {
     { name = "VoidAH",         label = "Auction House",     public = true, desc = "A full Auction House replacement with built-in profession leveling plans and shopping lists." },
     { name = "VoidBags",       label = "Bags",              public = true, desc = "Smart bag organizer with auto-categorization, cross-character tracking, and one-click merchant tools." },
     { name = "VoidBars",       label = "Action Bars",       public = true, desc = "Action bars with smart Consumables, Travel and Professions bars, profiles and layout presets." },
-    { name = "VoidHonor",      label = "PvP Rank",          desc = "WoW Forever PvP: your rank, this week's Rank Points cap, the Field of Honor weeklies and what every battleground gave." },
+    { name = "VoidHonor",      label = "PvP Rank",          public = true, desc = "WoW Forever PvP: your rank and this week's Rank Points cap, Field of Honor weeklies, what every battleground gave, and world PvP enemy alerts." },
     { name = "VoidBounty",     label = "Bounties",          desc = "WoW Forever world PvP: enemy players nearby, the players who killed you, and writs paid in vendor goods." },
     { name = "VoidCalendar",   label = "Calendar",         public = true, desc = "A Void-themed calendar replacement that shows every event in your own time zone." },
+    { name = "VoidChat",       label = "Chat",              public = true, desc = "A cleaner chat window: tabs you can edit, copy any line, search, see who looted what, and Void addon lines in their own tab." },
+    { name = "VoidCraft",      label = "Crafting",          desc = "Crafting between two players: who offers crafting in Trade chat, and every recipe you know." },
     { name = "VoidCheatSheet", label = "Cheat Sheets",      public = true, desc = "In-game cheat sheets for every Midnight raid, the full Mythic+ pool, and delve bosses, auto-pops on pull." },
     { name = "VoidDungeon",    label = "Dungeons",          public = true, desc = "WoW Forever dungeon guide inside VoidMap: maps, quests, boss loot, soft reserve, BoE handout and the marking board." },
     { name = "VoidComp",       label = "Comp Tool",         desc = "Group composition planning and balance helper." },
@@ -536,14 +538,14 @@ local KNOWN_VOID_ADDONS = {
     { name = "VoidFrames",     label = "Party Frames",      public = true, desc = "Clean party and raid frames with click casting built in." },
     { name = "VoidGather",     label = "Gathering",         public = true, desc = "Every mining, herb, skinning and lumber spot on your map, shared with other players, plus what your gathering is worth per hour." },
     { name = "VoidGear",       label = "Gear Planner",      public = true, desc = "What the top Mythic+ players of your spec wear, your upgrades, and where your crests should go." },
-    { name = "VoidGPS",        label = "GPS",               desc = "Type a place, an NPC, a service or a party member: a route along walked paths, flight paths and zeppelins, through zones." },
+    { name = "VoidGPS",        label = "GPS",               public = true, desc = "Type where you want to go: a route along walked paths, flight paths and zeppelins, through zones, plus an alert when a rare is up." },
     { name = "VoidLayer",      label = "Layers",            public = true, desc = "WoW Forever: see your layer, hop to another with one click, and rares up on other layers." },
-    { name = "VoidLFG",        label = "Group Finder",      desc = "Enhanced LFG dialog with party history and quality filters." },
-    { name = "VoidMap",        label = "World Map",         desc = "The world map in a Void window: same navigation, filters and pins, your quests beside it." },
+    { name = "VoidLFG",        label = "Group Finder",      public = true, desc = "WoW Forever: every player looking for a group in one list: LFG chat and the Group Finder together, with where each player is and groups in every language." },
+    { name = "VoidMap",        label = "World Map",         public = true, desc = "The world map in a window of its own with your quests beside it, plus a dungeon guide: boss tips for your role, loot and Mythic+ on retail; maps, quests and loot on WoW Forever." },
     { name = "VoidPlates",     label = "Nameplates",        public = true, desc = "Clean, readable enemy nameplates: who is casting, what to kick and who it is aimed at." },
     { name = "VoidProf",       label = "Professions",       public = true, desc = "What to spend profession knowledge on, this week's knowledge sources, and the cheapest way to level from what your characters have." },
     { name = "VoidPug",        label = "Pug Tracker",       public = true, desc = "Track pug raid lockouts automatically, never lose contact with a good pug leader." },
-    { name = "VoidQuest",      label = "Quests",            desc = "Quest helper with proximity sort and step-by-step guides." },
+    { name = "VoidQuest",      label = "Quests",            public = true, desc = "A quest guide that reads the game live: your campaign, your zone, and the quest nearest to you, on retail and WoW Forever." },
     { name = "VoidRaidTools",  label = "Raid Tools",        public = true, desc = "A complement to DBM and BigWigs that handles the parts they leave to you: kick rotation, tank swaps, boss helpers." },
     { name = "VoidRaidToolsReader", label = "VRT Reader",   public = true, desc = "The required companion to VoidRaidTools. Records boss events so its alerts know what really happens in each fight." },
     { name = "VoidScout",      label = "Scout",             public = true, desc = "Behavior-aware player and group scoring for the Premade Groups finder." },
@@ -899,12 +901,15 @@ local function BuildInfoFrame()
 
         local descFs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         descFs:SetPoint("TOPLEFT", 4, -32)
-        descFs:SetPoint("RIGHT", -4, 0)
+        descFs:SetWidth(382)   -- a fixed width, so its height is known now (two anchors size it only at layout)
         descFs:SetJustifyH("LEFT")
         descFs:SetText(info.desc)
         descFs:SetTextColor(0.65, 0.65, 0.7)
+        -- each row as tall as its text: a three-line description ran into the next row (live 12-14, VoidHonor)
+        local rowH = math.max(52, 32 + math.ceil(descFs:GetStringHeight() or 0) + 2)
+        row:SetHeight(rowH)
 
-        yOff = yOff + 56
+        yOff = yOff + rowH + 4
       end
     end
     content:SetHeight(yOff)

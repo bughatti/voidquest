@@ -54,6 +54,13 @@ local function zoneName(qid)
     local r = VQ.ForeverQuests[qid]
     return r and r[2] and VQ.ForeverNames and VQ.ForeverNames[r[2]] or nil
 end
+-- The quest as a real chat link: anyone can click it and read the quest. Plain text before 2026-12-20 (the user: "the
+-- quest does not show properly so no one can see what it is"). The game's own link only: a made-up one is refused.
+local function questLink(qid)
+    local l = safe(GetQuestLink, qid)
+    if type(l) == "string" and not secret(l) and l:find("|Hquest:", 1, true) then return l end
+    return nil
+end
 
 ----------------------------------------------------------------------
 -- Which quests
@@ -101,6 +108,33 @@ local function objectiveMobs(qid)
     return out
 end
 
+-- The elites whose drops it still asks for ("Amulet of Grol: 0/1" -> Grol the Destroyer), from ForeverHow's "Item: Mob"
+local function dropMobs(qid)
+    local how = VQ.ForeverHow and VQ.ForeverHow[qid]
+    local f = how and how.f
+    if not f or f:find("^inside ") then return {} end
+    local from = {}
+    for part in f:gmatch("[^;]+") do
+        local item, mob = part:match("^%s*(.-): (.-)%s*$")
+        if item and mob and #mob >= 5 then from[item:lower()] = mob end
+    end
+    local out, seen = {}, {}
+    for _, o in ipairs(safe(C_QuestLog.GetQuestObjectives, qid) or {}) do
+        local t = o.text
+        if o.type == "item" and not o.finished and type(t) == "string" and not secret(t) and (tonumber(o.numRequired) or 99) <= 3 then
+            t = t:gsub("%d+%s*/%s*%d+", ""):gsub(":", ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+            local mob = from[t]
+            if mob and not seen[mob] then seen[mob] = true; out[#out + 1] = mob end
+        end
+    end
+    return out
+end
+local function wanted(qid)
+    local out = objectiveMobs(qid)
+    for _, m in ipairs(dropMobs(qid)) do out[#out + 1] = m end
+    return out
+end
+
 local keyCache = {}   -- [qid] = { " broken alliances ", " blacklash " }
 local function keys(qid)
     local k = keyCache[qid]
@@ -113,7 +147,7 @@ local function keys(qid)
         if #bare >= 7 and not seen[bare] then seen[bare] = true; k[#k + 1] = bare end   -- " xxxxx "
     end
     add(title(qid))
-    for _, m in ipairs(objectiveMobs(qid)) do add(m) end
+    for _, m in ipairs(wanted(qid)) do add(m) end
     keyCache[qid] = k
     return k
 end
@@ -252,12 +286,19 @@ end
 
 function L:DefaultPost(qid)
     local where = zoneName(qid)
-    local q = title(qid) .. (where and (" (" .. where .. ")") or "")
-    if IsInGroup() and UnitIsGroupLeader("player") then
-        local need = 5 - (GetNumGroupMembers() or 1)
-        return ("LFM %s, need %d more, /w me"):format(q, need)
+    local mobs = wanted(qid)
+    local function line(withMobs)
+        local what = (withMobs and #mobs > 0 and #mobs <= 3) and table.concat(mobs, ", ") or nil
+        local inside = (where and what) and (where .. ": " .. what) or where or what
+        local q = (questLink(qid) or title(qid)) .. (inside and (" (" .. inside .. ")") or "")
+        if IsInGroup() and UnitIsGroupLeader("player") then
+            return ("LFM %s, need %d more, /w me"):format(q, 5 - (GetNumGroupMembers() or 1))
+        end
+        return ("LFG %s, %d %s, /w me"):format(q, UnitLevel("player") or 0, UnitClass("player") or "")
     end
-    return ("LFG %s, %d %s, /w me"):format(q, UnitLevel("player") or 0, UnitClass("player") or "")
+    local l = line(true)
+    if #l > 255 then l = line(false) end   -- (a link's hidden part counts too)
+    return l
 end
 
 local edited = {}     -- [qid] = your own text for it (this session)
@@ -363,6 +404,7 @@ local function Build()
     f.sub = f:CreateFontString(nil, "OVERLAY"); VQ:SetFont(f.sub, 11)
     f.sub:SetPoint("TOPLEFT", 10, -28); f.sub:SetPoint("RIGHT", -10, 0); f.sub:SetJustifyH("LEFT")
     f.sub:SetTextColor(.7, .7, .7)
+    f.sub:SetWordWrap(false)   -- one line: two ran into "In chat" below (three long boss names)
 
     local h1 = f:CreateFontString(nil, "OVERLAY"); VQ:SetFont(h1, 11)
     h1:SetPoint("TOPLEFT", 10, -50); h1:SetTextColor(.53, .8, 1); h1:SetText("In chat, last 30 minutes")
@@ -410,6 +452,7 @@ local function Build()
     local eb = CreateFrame("EditBox", nil, box)
     eb:SetPoint("TOPLEFT", 6, -2); eb:SetPoint("BOTTOMRIGHT", -6, 2)
     eb:SetAutoFocus(false); eb:SetMaxLetters(255)
+    eb.voidTakesLinks = true   -- see onInsertLink
     eb:SetFont(VQ.font, 11, "")
     eb:SetTextColor(1, 1, 1)
     eb:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
@@ -436,7 +479,7 @@ local function Build()
     f.reset = flatButton(f, 60, 22, "Reset")
     f.reset:SetPoint("LEFT", f.chan, "RIGHT", 6, 0)
     f.reset.tipTitle, f.reset.tipText = "Reset", "Back to the line VoidQuest wrote."
-    f.reset:SetScript("OnClick", function() if f.qid then edited[f.qid] = nil; eb:SetText(L:DefaultPost(f.qid)) end end)
+    f.reset:SetScript("OnClick", function() if f.qid then edited[f.qid] = nil; eb:SetText(L:DefaultPost(f.qid)); eb:SetCursorPosition(0) end end)
     f.post = flatButton(f, 80, 22, "Post")
     f.post:SetPoint("TOPRIGHT", -10, by)
     f.post.tipTitle, f.post.tipText = "Post", "Sends the line above to the channel on the left. Nothing is sent before you click this."
@@ -450,10 +493,14 @@ local function Build()
     f.ask.tipTitle = "Ask VoidQuest players"
     f.ask.tipText = "Asks the VoidQuest players in your zone who are on this quest to group (the same as Ctrl-click on the quest line). They get a pop-up with Accept or No thanks."
     f.ask:SetScript("OnClick", function() if f.qid and VQ.GroupUp then VQ.GroupUp:Ask(f.qid) end end)
-    f.board = flatButton(f, 100, 22, "LFG board")
+    f.board = flatButton(f, 150, 22, "List in Group Finder")
     f.board:SetPoint("TOPRIGHT", -10, cy)
-    f.board.tipTitle, f.board.tipText = "LFG board", "Opens VoidLFG's board: every LFG chat post and Group Finder listing."
-    f.board:SetScript("OnClick", function() if VoidLFGF_Toggle then VoidLFGF_Toggle() end end)
+    f.board.tipTitle = "List in the Group Finder"
+    f.board.tipText = "Opens VoidLFG's List me with this quest's zone ticked and the cursor in the note. The game lets only you type that note, so the words to type are shown beside it. Then click List me."
+    f.board:SetScript("OnClick", function()
+        if VoidLFGF_ListFor and f.qid then VoidLFGF_ListFor(zoneName(f.qid), title(f.qid))
+        elseif VoidLFGF_Toggle then VoidLFGF_Toggle() end
+    end)
 
     f:SetHeight(-(cy - 22) + 10)
     f:SetScript("OnHide", function() GameTooltip:Hide(); f.eb:ClearFocus() end)
@@ -475,12 +522,18 @@ function L:Render()
     local bits = {}
     local where = zoneName(qid)
     if where then bits[#bits + 1] = where end
-    bits[#bits + 1] = "elite quest"
+    if #wanted(qid) == 0 then bits[#bits + 1] = "elite quest" end   -- (the names say it better, and need the room)
     local here = VQ.GroupUp and VQ.GroupUp:Here(qid) or 0
     if here > 0 then bits[#bits + 1] = ("%d VoidQuest player%s here on it"):format(here, here == 1 and "" or "s") end
-    local mobs = objectiveMobs(qid)
+    local mobs = wanted(qid)
     if #mobs > 0 then bits[#bits + 1] = "kill " .. table.concat(mobs, ", ") end
     f.sub:SetText(table.concat(bits, " · "))
+    -- your line, unedited, follows what's known now: right after login the game hands the item objectives over late, and
+    -- the first post came without the boss names (seen 2026-12-20)
+    if not edited[qid] and not f.eb:HasFocus() then
+        local d = self:DefaultPost(qid)
+        if d ~= f.eb:GetText() then f.eb:SetText(d); f.eb:SetCursorPosition(0) end
+    end
 
     local list = self:Lines(qid)
     for i, row in ipairs(f.rows) do
@@ -505,11 +558,41 @@ function L:Render()
     f.board:SetShown(VoidLFGF_Toggle ~= nil)
 end
 
+----------------------------------------------------------------------
+-- Shift-click a quest into a text box (the user, 2026-12-20: "i cant click the quest from maps or voidquest for it to
+-- go in"). The game's InsertLink only knows its own chat boxes, so ours listens to it.
+----------------------------------------------------------------------
+local function onInsertLink(text)
+    if not (win and win:IsShown() and win.eb:HasFocus()) or type(text) ~= "string" or secret(text) then return end
+    if #(win.eb:GetText() or "") + #text > 255 then say("No room for that link: a chat line holds 255 characters."); return end
+    win.eb:Insert(text)
+    if win.qid then edited[win.qid] = win.eb:GetText() end
+end
+if hooksecurefunc then
+    if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", onInsertLink) end
+    -- the old name is the same function under another name, so it needs its own hook
+    if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", onInsertLink) end
+end
+
+-- A shift-click on a quest line while you're typing somewhere: the quest goes in there. Not typing: false, and
+-- shift-click keeps its own job (the way there).
+function L:LinkClick(qid)
+    if not (qid and IsShiftKeyDown()) then return false end
+    local box = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+    if not box and ChatFrameUtil and ChatFrameUtil.GetActiveWindow then box = ChatFrameUtil.GetActiveWindow() end
+    if not box then return false end
+    local insert = (ChatFrameUtil and ChatFrameUtil.InsertLink) or ChatEdit_InsertLink
+    if not insert then return false end
+    local done = insert(questLink(qid) or title(qid))   -- true: a chat box took it
+    local note = LFGListingComment and LFGListingComment.EditBox   -- (VoidLFG says there what to type)
+    return (done or box.voidTakesLinks or box == note) and true or false
+end
+
 function L:Open(qid)
     if not qid then return end
     if not self:IsElite(qid) then return end
     win = win or Build()
-    if win.qid ~= qid then
+    if win.qid ~= qid or not edited[qid] then   -- (unedited: fresh each time, the elites still missing change)
         win.qid = qid
         keyCache[qid] = nil   -- objectives can name the elite only once the quest is in the log
         win.eb:SetText(edited[qid] or self:DefaultPost(qid))
@@ -517,6 +600,7 @@ function L:Open(qid)
     end
     win:Show()
     self:Render()
+    C_Timer.After(1, function() if win:IsShown() and win.qid == qid then L:Render() end end)
 end
 
 function L:Toggle(qid)

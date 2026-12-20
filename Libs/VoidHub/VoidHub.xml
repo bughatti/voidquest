@@ -9,6 +9,7 @@
     <Script file="Pages\Travel.lua"/>
     <Script file="Pages\Gold.lua"/>
     <Script file="Pages\Prof.lua"/>
+    <Script file="Pages\Craft.lua"/>
     <Script file="Pages\Combat.lua"/>
     <Script file="Pages\Dungeons.lua"/>
     <Script file="Pages\PvP.lua"/>

@@ -66,6 +66,21 @@ local function weatherType()
     if t == nil or (issecretvalue and issecretvalue(t)) or not WEATHER[t] then return nil end
     return t
 end
+-- "Server time 9:41 PM  ·  Local time 10:41 PM" (PlaceClock puts it under the purple bar). Your own 12 / 24 hour
+-- setting (the game clock's, via Blizzard's GameTime_GetFormattedTime); the page redraws every 5 s while open.
+local function fmtTime(h, m)
+    if type(h) ~= "number" or type(m) ~= "number" then return nil end
+    if GameTime_GetFormattedTime then return GameTime_GetFormattedTime(h, m, true) end
+    return ("%02d:%02d"):format(h, m)
+end
+local function clockText()
+    local sh, sm = GetGameTime()
+    local lt = date("*t")
+    local s, l = fmtTime(sh, sm), lt and fmtTime(lt.hour, lt.min)
+    if not (s or l) then return nil end
+    return ("Server time %s  ·  Local time %s"):format(s or "?", l or "?")
+end
+
 local function weatherText()
     local t = weatherType()
     return t and WEATHER[t]
@@ -675,6 +690,19 @@ local function tileGo(t)
     if g then ns.Open(g[1], g[2]) end
 end
 
+-- server and local time under the purple bar, white (the user, 2026-12-11). At max level that spot is empty; while
+-- leveling it holds "Level N in about ...", so the times go to its right (the header has no room for another line).
+local function PlaceClock(H)
+    local ok, clock = pcall(clockText)
+    H.clock:SetText(ok and clock or "")
+    H.clock:ClearAllPoints()
+    if (H.ttl:GetText() or "") ~= "" then
+        H.clock:SetPoint("LEFT", H.ttl, "RIGHT", 16, 0)
+    else
+        H.clock:SetPoint("TOPLEFT", H.rest, "BOTTOMLEFT", 0, -5)
+    end
+end
+
 local function RefreshHero()
     local H = D.hero
     pcall(SetPortraitTexture, H.portrait, "player")
@@ -719,6 +747,7 @@ local function RefreshHero()
         H.xp:SetMinMaxValues(0, 1); H.xp:SetValue(1); H.rest:SetMinMaxValues(0, 1); H.rest:SetValue(0)
         H.xpText:SetText("Max level")
         H.ttl:SetText("")
+        PlaceClock(H)
         return
     end
     local rested = GetXPExhaustion() or 0
@@ -729,6 +758,7 @@ local function RefreshHero()
     local t = timeToLevel()
     H.ttl:SetText(t and ("Level %d in about %s at this pace"):format((UnitLevel("player") or 0) + 1, GOLD .. span(t) .. "|r")
         or GREY .. "Time to level shows after a few minutes of play|r")
+    PlaceClock(H)
 end
 
 local function RefreshMove()
@@ -879,6 +909,7 @@ local function Build(parent)
     H.xp:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8"); H.xp:SetStatusBarColor(0.58, 0.25, 0.95, 1)
     H.xpText = K.Text(H.xp, "GameFontHighlightSmall"); H.xpText:SetPoint("CENTER")
     H.ttl = K.Text(H, "GameFontHighlightSmall"); H.ttl:SetPoint("TOPLEFT", H.rest, "BOTTOMLEFT", 0, -5)
+    H.clock = K.Text(H, "GameFontHighlight"); H.clock:SetTextColor(1, 1, 1)   -- placed by PlaceClock
     pcall(BuildSky, H)   -- the weather behind it all (only on a client with C_Weather does it ever show)
     -- your next big move: one band, a breathing glow, one button
     local M = CreateFrame("Button", nil, D)

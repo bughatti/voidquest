@@ -785,6 +785,7 @@ for _, e in ipairs({ "PLAYER_LOGIN", "QUEST_LOG_UPDATE", "SUPER_TRACKING_CHANGED
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, e)
+    if e == "SUPER_TRACKING_CHANGED" and _G.VoidLocateBusy then return end   -- VoidMap finding your spot in a dungeon: not a new waypoint
     if e == "PLAYER_LOGIN" and not M.ticker then
         -- parented to the minimap: idle while it's hidden; ~20 updates a second is smooth enough
         M.ticker = CreateFrame("Frame", nil, Minimap)

@@ -392,11 +392,14 @@ local function undonePrev(rr)
     return pickAny(rr)
 end
 -- the first quest still to do down a chain of earlier quests (1147 -> 1146 -> 1145)
+-- The whole way down: the Demon Hide Sack's line is 22 quests, and a stop after 10 named one in the middle
+-- (the user, 2026-12-19). A quest in your log is where you are, whatever comes before it.
 local function firstStep(q)
-    local start = q
-    for _ = 1, 10 do
+    local seen = { [q] = true }
+    while not inLogQ(q) do
         local p = undonePrev(VQ.ForeverRules and VQ.ForeverRules[q])
-        if not p or p == start then break end
+        if not p or seen[p] then break end
+        seen[p] = true
         q = p
     end
     return q
@@ -425,12 +428,13 @@ end
 --   2. "Rabine Saturna" from Arch Druid Hamuul Runetotem in Thunder Bluff
 -- The user, 2026-11-24: Wasteland in the Quest Book told neither what comes before it nor where it starts.
 -- Every quest it needs counts: all of rr.pa (Codex 11-24: following only the first one left the others
--- out) and one of rr.py; each step's own earlier quests come before it. At most MAX_STEPS lines.
-local MAX_STEPS = 12
+-- out) and one of rr.py; each step's own earlier quests come before it. At most MAX_STEPS lines;
+-- all the steps are counted (the Demon Hide Sack's line is 22 quests), up to ALL_STEPS.
+local MAX_STEPS, ALL_STEPS = 12, 60
 function F:ChainSteps(id)
     local steps, seen = {}, { [id] = true }
     local function walk(q, depth)
-        if depth > 10 or #steps >= MAX_STEPS or inLogQ(q) then return end   -- in your log: its own are done
+        if depth > 40 or #steps >= ALL_STEPS or inLogQ(q) then return end   -- in your log: its own are done
         local rr = VQ.ForeverRules and VQ.ForeverRules[q]
         if not rr then return end
         local need = {}
@@ -438,7 +442,7 @@ function F:ChainSteps(id)
         local any = pickAny(rr)
         if any then need[#need + 1] = { q = any, py = rr.py } end
         for _, s in ipairs(need) do
-            if not seen[s.q] and #steps < MAX_STEPS then
+            if not seen[s.q] and #steps < ALL_STEPS then
                 seen[s.q] = true
                 walk(s.q, depth + 1)
                 -- the same step from other givers ("any one of" alternatives for this character)
@@ -874,10 +878,18 @@ function F:VendorBags()
     local Goods = VoidGPS and VoidGPS.Goods
     if not (Goods and Goods.Get and VQ.ForeverBags) then return {} end
     local out = {}
+    local want = VQ.Book and VQ.Book.bagSize   -- a search for a size ("18 slot bag")
     for item, b in pairs(VQ.ForeverBags) do
-        local e = Goods:Get(item)
+        local fits = not want or b[1] == want.n or (want.plus and b[1] > want.n)
+        local e = fits and Goods:Get(item) or nil
         local v
         for _, x in ipairs(e and e.vendors or {}) do if not x.cost then v = x; break end end
+        v = v or (e and e.vendors and e.vendors[1])     -- only for tokens / reputation (Barkskin Satchel): listed with what it takes
+        -- "18 slot soul bag": the other words fit its name or what it holds
+        local about = v and want and (e.name .. " " .. (F.BAG_KIND[b[2]] or "")):lower()
+        for _, w in ipairs(about and want.words or {}) do
+            if not about:find(w, 1, true) then v = nil end
+        end
         if v then
             out[#out + 1] = { vendor = true, item = item, name = e.name, slots = b[1], family = b[2],
                 buy = e.buy, qty = e.qty or 1, v = v, limited = v.limited }
@@ -898,6 +910,7 @@ local function VendorTooltip(owner, e)
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine(("Sold by %s%s"):format(e.v.name, e.v.yards and (" (%d yd)"):format(e.v.yards) or ""), 0.6, 1, 0.6)
     if e.buy and e.buy > 0 then GameTooltip:AddLine(coin and coin(e.buy) or GetMoneyString(e.buy), 1, 1, 1) end
+    if e.v.note then GameTooltip:AddLine("Costs: " .. e.v.note, 1, 0.82, 0) end
     if e.limited then GameTooltip:AddLine("Limited stock", 1, 0.5, 0.3) end
     GameTooltip:AddLine("Click: the way to the vendor (VoidGPS)", 0.6, 0.6, 0.6)
     GameTooltip:Show()
@@ -1148,9 +1161,23 @@ function VoidQuestForeverPinMixin:OnLoad()
 end
 
 -- first: set when an earlier quest has to be done first (a grey "!"; the click routes to it)
-function VoidQuestForeverPinMixin:OnAcquired(id, x, y, first)
-    self.id, self.first = id, first
+-- hand: a quest in your log that's ready, at who takes it (a yellow "?"; F:HandIns)
+function VoidQuestForeverPinMixin:OnAcquired(id, x, y, first, hand)
+    self.id, self.first, self.hand = id, first, hand
     self:SetPosition(x, y)
+    if hand then
+        self.comp = nil
+        if self.icon then
+            self.icon:SetDesaturated(false)
+            self.icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+            self.icon:SetVertexColor(1, 1, 1, 1)
+        end
+        self:UseFrameLevelType("PIN_FRAME_LEVEL_SUPER_TRACKED_CONTENT")
+        if self.ApplyFrameLevel then pcall(self.ApplyFrameLevel, self) end
+        self:SetSize(20, 20)
+        self:Show()
+        return
+    end
     -- it goes with a quest in your log (Companions.lua): Blizzard's orange "important quest" bang,
     -- bigger, on a layer above the turn-in "?" (the user's live check 2026-11-15: a plain gold tint on
     -- the yellow "!" was hard to see, and Booty Bay's "?" pins hid Skullsplitter Tusks' "!")
@@ -1178,6 +1205,15 @@ end
 
 function VoidQuestForeverPinMixin:OnMouseEnter()
     if not self.id then return end
+    if self.hand then
+        local t = F:Info(self.id)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(t and t.title or "Quest", 1, 0.82, 0)
+        GameTooltip:AddLine("Turn in" .. (self.hand.who and (" to " .. self.hand.who) or " here"), 0.4, 1, 0.4)
+        GameTooltip:AddLine("Click: the way there", 0.6, 0.6, 0.6)
+        GameTooltip:Show()
+        return
+    end
     if self.first then
         local _, why = F:Available(self.id)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -1192,6 +1228,17 @@ function VoidQuestForeverPinMixin:OnMouseEnter()
 end
 function VoidQuestForeverPinMixin:OnMouseLeave() GameTooltip:Hide() end
 function VoidQuestForeverPinMixin:OnClick(button)
+    local h = self.hand
+    if button == "LeftButton" and h then
+        local t = F:Info(self.id)
+        local to = { map = h.m, x = h.x, y = h.y, name = h.who or (t and t.title) or "turn-in",
+                     sub = ((t and t.title) or "Quest") .. " · turn in", npc = h.who ~= nil, goal = self.id }
+        -- VoidGPS goes on to the line's next quest by itself (goal); without it, the plain arrow
+        if not (VoidGPS and VoidGPS.RouteTo and safe(VoidGPS.RouteTo, VoidGPS, to)) then
+            ns.Route:Go(to, { say = function(msg) VQ:Print(msg) end })
+        end
+        return
+    end
     if button == "LeftButton" and self.id then F:Go(self.first or self.id) end
 end
 
@@ -1206,6 +1253,31 @@ end
 -- taken / turned in / loaded, a level, new starts learned) throws them away. Working them out asks the game about
 -- each map once, not once per quest (it was ~4,500 GetMapInfo calls a redraw).
 F.pinCache = {}
+-- Quests in your log that are ready, at who takes them, on this map: { { id, x, y, { m, x, y, who } } }. The game draws
+-- its own "?" for most; only the ones it leaves out (the user, 2026-12-19, Kirith: "i also dont see a dot for him in
+-- the blasted lands" -- "find out what became of him" counts as done the moment you take it, and nothing marked him).
+function F:HandIns(mapID)
+    local out, theirs = {}, {}
+    if VQ:QuestieDoes("enableMapIcons", "enableTurnins") then return out end
+    for _, q in ipairs(safe(C_QuestLog.GetQuestsOnMap, mapID) or {}) do
+        local id, x, y = q.questID, q.x, q.y
+        if id and x and y and not (issecretvalue and (issecretvalue(id) or issecretvalue(x) or issecretvalue(y))) then
+            theirs[id] = { x, y }
+        end
+    end
+    for i = 1, (safe(C_QuestLog.GetNumQuestLogEntries) or 0) do
+        local info = safe(C_QuestLog.GetInfo, i)
+        local id = info and not info.isHeader and info.questID
+        if id and not (issecretvalue and issecretvalue(id)) and safe(C_QuestLog.IsComplete, id) then
+            local t = VQ.Starts and VQ.Starts.TurninSpot and VQ.Starts:TurninSpot(id)
+            local g = theirs[id]     -- marked by the game close by: left to it (2 to 6 % on 2026-12-20: "A Curious Question" had two, 4 % apart)
+            if t and t.m == mapID and not (g and math.abs(g[1] - t.x) < 0.06 and math.abs(g[2] - t.y) < 0.06) then
+                out[#out + 1] = { id, t.x, t.y, { m = t.m, x = t.x, y = t.y, who = VQ.Starts:Turnin(id) } }
+            end
+        end
+    end
+    return out
+end
 function VoidQuestForeverProviderMixin:RefreshAllData()
     self:RemoveAllData()
     if InCombatLockdown() or VQ:Get("foreverPins") == false then return end
@@ -1222,6 +1294,7 @@ function VoidQuestForeverProviderMixin:RefreshAllData()
         F.pinCache[key] = pins
     end
     for _, p in ipairs(pins) do map:AcquirePin(PIN_TEMPLATE, p[1], p[2], p[3], p[4]) end
+    for _, p in ipairs(F:HandIns(mapID)) do map:AcquirePin(PIN_TEMPLATE, p[1], p[2], p[3], nil, p[4]) end
 end
 
 function VoidQuestForeverProviderMixin:WorkOutPins(mapID, questieBangs)
@@ -1281,6 +1354,20 @@ for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_REGEN_ENABLED", "ZONE_CHANGED_NEW_A
     "MINIMAP_UPDATE_TRACKING", "CVAR_UPDATE", "PLAYER_LEVEL_UP" }) do   -- Low-Level Quests on / off; quests turn grey
     pcall(ev.RegisterEvent, ev, e)
 end
+if ev.RegisterUnitEvent then pcall(ev.RegisterUnitEvent, ev, "UNIT_QUEST_LOG_CHANGED", "player") end
+-- a quest just became ready (or not any more) while the map is open: its "?" too
+local readyKey = ""
+local function readyChanged()
+    local t = {}
+    for i = 1, (safe(C_QuestLog.GetNumQuestLogEntries) or 0) do
+        local info = safe(C_QuestLog.GetInfo, i)
+        if info and not info.isHeader and info.questID and safe(C_QuestLog.IsComplete, info.questID) then t[#t + 1] = tostring(info.questID) end
+    end
+    local k = table.concat(t, ",")
+    if k == readyKey then return end
+    readyKey = k
+    if F.provider and WorldMapFrame:IsShown() then F.provider:RefreshAllData() end
+end
 -- Redraw the window and map pins, once per burst (many QUEST_DATA_LOAD_RESULTs arrive
 -- together for levels). Also called by QuestStarts when it learns new starts.
 local pending
@@ -1314,6 +1401,7 @@ ev:SetScript("OnEvent", function(_, e, arg)
         end
         return
     end
+    if e == "UNIT_QUEST_LOG_CHANGED" then C_Timer.After(0.5, readyChanged) return end
     if e == "QUEST_DATA_LOAD_RESULT" then F:RefreshSoon() return end   -- levels arrive in bursts: once a minute
     F:Refresh()
 end)

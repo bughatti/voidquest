@@ -1,5 +1,15 @@
 # VoidQuest Changelog
 
+## 0.3.66 — 2026-12-20
+- **WoW Forever, fixed: the LFG button's chat post shows the quest as a real link.** It sent the quest's name as plain text, so nobody could click it to see what it is. The post also names the elites you still need ("Blasted Lands: Grol the Destroyer, Lady Sevine").
+- **WoW Forever: shift-click a quest while you're typing and it goes into that text box,** in chat or in the LFG post. When you aren't typing, shift-click still shows you the way.
+- **WoW Forever: "List in Group Finder" on a quest's LFG window** opens VoidLFG's List me with the quest's zone ticked and shows what to type in the note.
+- **WoW Forever, fixed: the box at the quest giver said "nothing lasting" about quest lines that end in a good bag.** It only counted blue or better rewards, and most bags are green. Now a bag with 14 or more slots always counts, and a smaller one counts when it's bigger than your smallest bag. You see it by name: "Leads to: Demon Hide Sack (16-slot bag)".
+- **WoW Forever: a "?" on the map for quests that are ready but the game marks nowhere.** Some quests count as done the moment you take them ("find out what became of Kirith") and showed nothing at all. Click the "?" for the way there.
+- **WoW Forever, fixed: long quest lines named the wrong next quest.** More than 10 quests from the end (the Demon Hide Sack's line has 22), the "do this first" line stopped in the middle. It now goes all the way to the one you're on.
+- **WoW Forever: search bags by size in the Quest Book.** "18 slot bag" or "16+ slot" lists the quests that give one, the bosses that drop one and the vendors that sell one. Drops from raids that aren't open yet are left out of every search.
+- **WoW Forever, fixed: "You aren't in a party." after a layer hop, from other addons too.** When the hop's helper leaves, the game still counts you as "in a group" of one for a while, and any addon that talks to the party then (DBM does) got that line back in chat. While nobody else is in your group it is now hidden; in a real group it still shows.
+
 ## 0.3.65 — 2026-12-14
 - **WoW Forever, fixed: a "blocked action" error from VoidNet during fights.** When the game turned you away from the Void sharing channel and the retry landed in a fight, the addon tried to leave the channel mid-combat, which the game blocks (BugSack showed `LeaveChannelByName`). It now waits until the fight is over, then rejoins.
 

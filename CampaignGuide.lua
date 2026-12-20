@@ -2826,6 +2826,7 @@ function mod:EnsurePanel()
     -- click the STEP or OBJECTIVE line to (re)pin its waypoint -- "take me there"
     local function pinClick()
         -- shift: VoidGPS guides you there instead (the tooltip says so when it's in another zone)
+        if VQ.QuestLFG and VQ.QuestLFG:LinkClick(mod._stepQid) then return end   -- typing somewhere: the quest goes in there
         if IsShiftKeyDown() and mod:GuideToQuest(mod._stepQid) then return end
         -- ctrl: ask VoidQuest players on this quest to group (GroupUp.lua, WoW Forever)
         if IsControlKeyDown() and VQ.GroupUp and mod._stepQid then VQ.GroupUp:Ask(mod._stepQid); return end
@@ -3970,7 +3971,8 @@ function mod:RenderQuestBlock(f, anchor, fit, skip)
             row.partyN = nGroup
             row.shareQid = qid
             row:SetScript("OnClick", function(_, btn)   -- right: the whole quest; left: track
-                if IsShiftKeyDown() and mod:GuideToQuest(qid) then   -- shift: VoidGPS guides you to its next stop
+                if VQ.QuestLFG and VQ.QuestLFG:LinkClick(qid) then   -- shift while typing: the quest goes into that box
+                elseif IsShiftKeyDown() and mod:GuideToQuest(qid) then   -- shift: VoidGPS guides you to its next stop
                 elseif IsControlKeyDown() and VQ.GroupUp then VQ.GroupUp:Ask(qid)   -- ctrl: group up (GroupUp.lua)
                 elseif IsAltKeyDown() then ShareQuest(qid)
                 elseif btn == "RightButton" then OpenQuestDetails(qid) else mod:ToggleTrack(qid); mod:Refresh() end
@@ -4327,7 +4329,8 @@ function mod:RenderQuestList(f, popH)
         row.bar:ClearAllPoints(); row.bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -12, top - (ri - 1) * ROWH - 14)
         SetProgress(row.bar, pct)
         row.btn:SetScript("OnClick", function(_, btn)   -- right: the whole quest; left: track
-            if IsShiftKeyDown() and mod:GuideToQuest(qid) then   -- shift: VoidGPS guides you to its next stop
+            if VQ.QuestLFG and VQ.QuestLFG:LinkClick(qid) then   -- shift while typing: the quest goes into that box
+            elseif IsShiftKeyDown() and mod:GuideToQuest(qid) then   -- shift: VoidGPS guides you to its next stop
             elseif IsControlKeyDown() and VQ.GroupUp then VQ.GroupUp:Ask(qid)   -- ctrl: group up (GroupUp.lua)
             elseif IsAltKeyDown() then ShareQuest(qid)
             elseif btn == "RightButton" then OpenQuestDetails(qid) else mod:ToggleTrack(qid); mod:Refresh() end
@@ -5352,6 +5355,7 @@ do
         return (ok and type(a) == "table" and #a > 0) or (ok2 and type(b) == "table" and #b > 0)
     end
     ev:SetScript("OnEvent", function(_, event, arg1)
+        if event == "SUPER_TRACKING_CHANGED" and _G.VoidLocateBusy then return end   -- VoidMap finding your spot in a dungeon: not a new waypoint
         -- widgets update all the time everywhere; only a scenario's header (delve lives) matters
         if event == "UPDATE_UI_WIDGET" and not (C_Scenario and C_Scenario.IsInScenario and C_Scenario.IsInScenario()) then
             return

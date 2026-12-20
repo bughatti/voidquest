@@ -54,8 +54,14 @@ end
 
 -- Search text is matched loosely: "off-hand", "off hand" and "offhand" are the same word ("offhand"),
 -- and so are main hand / one hand / two hand, so "off hand sword" is two words: offhand + sword.
+-- A bag's size is one word too (the user, 2026-12-19: "i cant search for 18 slot bags or in quests search for 18 slot
+-- bags"): "18 slot", "18-slot" = "18slot"; "16+ slot" = "min16slot" (ItemWords gives every bag both).
 local function Norm(s)
-    s = (s or ""):lower():gsub("[^%w%s']", " ")   -- punctuation is a space ("plans: x", "off-hand")
+    s = (s or ""):lower()
+    if s:find("slot", 1, true) then
+        s = (" " .. s .. " "):gsub("(%W)(%d+)%s*%+%s*%-?%s*slots?(%A)", "%1min%2slot%3"):gsub("(%W)(%d+)%s*%-?%s*slots?(%A)", "%1%2slot%3")
+    end
+    s = s:gsub("[^%w%s']", " ")   -- punctuation is a space ("plans: x", "off-hand")
     s = s:gsub("off%s+hand", "offhand"):gsub("main%s+hand", "mainhand"):gsub("one%s+hand", "onehand")
         :gsub("two%s+hand", "twohand")
     return s
@@ -177,6 +183,12 @@ local function ItemWords(id, qHint)
         if equipLoc == "INVTYPE_FINGER" then bits[#bits + 1] = "ring" end
     end
     if classID == 1 then bits[#bits + 1] = "bag" end
+    local bag = VQ.ForeverBags and VQ.ForeverBags[id]
+    if bag then
+        if classID ~= 1 and bag[2] ~= 1 and bag[2] ~= 2 then bits[#bits + 1] = "bag" end
+        bits[#bits + 1] = bag[1] .. "slot"
+        for n = 4, bag[1] do bits[#bits + 1] = "min" .. n .. "slot" end
+    end
     -- quality, by its color too ("blue leather pants", the user 2026-11-10): ForeverRewardInfo.lua
     -- (Blizzard's item table), else the client's own value when it has the item
     local q = B.RewardInfo(id)
@@ -257,6 +269,12 @@ local function VD()
 end
 B.VD = VD
 
+-- Raids WoW Forever hasn't opened yet: the guide knows their loot, but nobody can go there (seen 2026-12-20: "16+ slot bag"
+-- offered Zul'Gurub). Take one out here when it opens (VoidGear's OPEN_RAIDS is the same list the other way round).
+local CLOSED_RAIDS = { ["Molten Core"] = true, ["Blackwing Lair"] = true, ["Zul'Gurub"] = true, ["Ahn'Qiraj"] = true,
+    ["Ruins of Ahn'Qiraj"] = true, ["Temple of Ahn'Qiraj"] = true, ["Naxxramas"] = true }
+local function Closed(name) return CLOSED_RAIDS[((name or ""):gsub("^The ", ""))] or false end
+
 local function BuildDrops()
     if drops then return drops end
     local J = VD()
@@ -267,7 +285,7 @@ local function BuildDrops()
     for item, list in pairs(idx) do
         local per = {}
         for _, s in ipairs(list) do
-            if s.dungeon and s.boss then
+            if s.dungeon and s.boss and not Closed(s.dungeon) then
                 local d = per[s.dungeon]
                 if not d then
                     local lo, hi = tostring(s.lv or ""):match("^(%d+)%-(%d+)")
@@ -525,6 +543,14 @@ local function Current()
         local terms, out, dout = Terms(B.query), {}, {}
         local dl = BuildDrops()
         B.prefix = false
+        B.bagSize = nil   -- a size asked for: the vendors that sell one are listed too (ForeverZone's VendorBags)
+        for _, w in ipairs(terms) do
+            local a, b = w:match("^(%d+)slot$"), w:match("^min(%d+)slot$")
+            if a or b then B.bagSize = { n = tonumber(a or b), plus = b ~= nil, words = {} } end
+        end
+        for _, w in ipairs(B.bagSize and terms or {}) do
+            if not w:find("%dslot$") and w ~= "bag" and w ~= "bags" then table.insert(B.bagSize.words, w) end
+        end
         for pass = 1, 2 do
         if pass == 2 then
             if #out > 0 or #dout > 0 then break end
@@ -546,9 +572,10 @@ local function Current()
             if hit then out[#out + 1] = e end
         end
         end
-        return out, ("Search: \"%s\"%s"):format(B.query, B.usable and "  (only what you can use)" or ""), false, nil,
+        return out, ("Search: \"%s\"%s"):format(B.query, B.usable and "  (only what you can use)" or ""), false, B.bagSize and true or nil,
             dl and dout or nil
     end
+    B.bagSize = nil
     local c = CatByKey(B.cat) or CatByKey("summary")
     if c.key == "summary" then
         local out = {}
@@ -726,7 +753,7 @@ local function FillRow(row, e)
         row.title:SetText(("|cffffffff%s|r  |cff66ff66%d slots|r%s"):format(e.name, e.slots, kind))
         local coin = (C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString) or _G.GetCoinTextureString
         row.sub:SetText(("Sold by %s%s%s"):format(e.v.name, e.v.yards and (" (%d yd)"):format(e.v.yards) or "",
-            (e.buy and e.buy > 0 and coin) and ("  " .. coin(e.buy)) or ""))
+            e.v.note and ("  ·  " .. e.v.note) or (e.buy and e.buy > 0 and coin) and ("  " .. coin(e.buy)) or ""))
         row:Show()
         return
     end

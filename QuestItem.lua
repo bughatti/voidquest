@@ -416,6 +416,7 @@ for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "QUEST_LOG_UPDATE", "SUPER_TRACKING
     ev:RegisterEvent(e)
 end
 ev:SetScript("OnEvent", function(_, e, arg1, arg2)
+    if e == "SUPER_TRACKING_CHANGED" and _G.VoidLocateBusy then return end   -- VoidMap finding your spot in a dungeon: not a new waypoint
     if e == "BAG_UPDATE_COOLDOWN" then updateCooldowns(); return end
     if e == "QUEST_TURNED_IN" then onQuestTurnedIn(); return end
     -- retail and WoW Forever send (questID); Classic Era sends (questLogIndex, questID)

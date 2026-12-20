@@ -49,7 +49,7 @@ if (select(2, ...) or {}).dungeonOff then return end   -- VoidMap Dungeon/Gate.l
 local _, ns = ...
 local VN = {}
 ns.VoidNet = VN
-local VERSION = 5   -- 5 (2026-12-14): no channel leave / join while chat is locked (a fight blocked the retry's leave); 4 (2026-12-11): a retry that got back in reads the list at once (the box said "rejoining..." for up to 5 min); 3 (2026-12-08): "not allowed" = try the same channel again before moving on
+local VERSION = 7   -- 7 (2026-12-16): hide "You aren't in a party." while nobody else is in the group (DBM after a layer hop); 6 (2026-12-14): an owner whose ping bounced (logged off) is no reason to move, whispers of the last 30 s kept over a /reload (their bounce stays hidden); 5 (2026-12-14): no channel leave / join while chat is locked (a fight blocked the retry's leave); 4 (2026-12-11): a retry that got back in reads the list at once (the box said "rejoining..." for up to 5 min); 3 (2026-12-08): "not allowed" = try the same channel again before moving on
 
 VN.TAG, VN.SALT = "Vn", 52817        -- the one channel (hourly, per faction; salt + slot for the backups)
 VN.PREFIX       = "VOIDNET"          -- the guard's own messages: O ping, o answer, M moved, H hostile seen
@@ -61,6 +61,7 @@ VN.MAX_SLOT     = 3
 -- 5 pings a minute apart (the user, 2026-12-07: was 3 x 30 s; a Void player in a long boss fight, whispers held back,
 -- missed them and read as a hijacker, moving everyone to backups a griefer could squat)
 VN.PING_EVERY, VN.PING_TRIES, VN.PING_WAIT = 60, 5, 60
+VN.OWNER_GONE   = 600                -- an owner whose ping bounced (logged off): not pinged again for this long
 VN.PINGERS      = 8                  -- about this many clients check a new owner at once (the rest wait, see Guard)
 VN.PING_LATER, VN.PING_SPREAD = 120, 900   -- the others check from 2 minutes on, spread over 15 minutes
 VN.CHECK_SOON   = 30                 -- told "we moved": check the owner within this many seconds
@@ -232,6 +233,15 @@ function VN.BuildCore()
                         or why == "refused us right after gaining power" then h.soft = true end
                 end
                 if saved.helpPopup then st.helpPopup = true end
+                -- whispered in the last 30 s before a /reload: their "No player named" answer can come back after it,
+                -- when nothing remembered the whisper, and showed in chat (2026-12-14, live, 5 s after a /reload)
+                for n, t in pairs(type(saved.recentWhispers) == "table" and saved.recentWhispers or {}) do
+                    local ago = type(n) == "string" and type(t) == "number" and time() - t
+                    if ago and ago >= 0 and ago <= 30 then
+                        local at = GetTime() - ago
+                        if (self.main.whispered[n] or -math.huge) < at then self.main.whispered[n] = at end
+                    end
+                end
                 if stamp > (self.newest or 0) then   -- the newest save's backup slot and log
                     self.newest = stamp
                     st.slot = type(saved.slot) == "table" and saved.slot or nil   -- the newest save's, even "none"
@@ -293,6 +303,20 @@ function VN.BuildCore()
                 f.bounceCount = (f.bounceCount or 0) + 1
                 if f.onBounce then pcall(f.onBounce, n) end
             end
+        end
+        -- our ping to the owner bounced: the owner is logged off. The game keeps a logged-off player on the member
+        -- list (owner flag too) for a while; an owner who isn't online can't ban or lock anyone, so that's no reason
+        -- to leave. 2026-12-14, live: 5 pings to a logged-off owner bounced, then "owner never answered" moved us and
+        -- the "we moved" whispers went to 10 more logged-off players (all bounced), and every client did the same.
+        -- Stop pinging, read the list again (the real owner shows), check this name again after VN.OWNER_GONE.
+        local o = C.owner
+        local p = o and C.pinged[o]
+        if p and (p.n or 0) > 0 and not p.offline and o:lower() == n then
+            p.offline = time()
+            log("OWNER_OFFLINE", o)
+            C.ownerSure = nil   -- a notice made it "sure": the list may name the real owner now (Sol review)
+            C.main:RequestRoster(true)
+            C_Timer.After(VN.OWNER_GONE + 1, function() C:Guard() end)
         end
     end
     local readRoster = C.main.ReadRoster
@@ -613,6 +637,12 @@ function VN.BuildCore()
             end
             return
         end
+        -- the owner's ping bounced (logged off, see C.main.onBounce): no more pings and never a move for it; after
+        -- VN.OWNER_GONE, a name still listed as owner is checked from the start (back online, or still gone)
+        if p.offline then
+            if now - p.offline < VN.OWNER_GONE then return end
+            p.offline, p.n, p.at, p.first = nil, 0, -VN.PING_EVERY, nil
+        end
         if p.n >= VN.PING_TRIES then
             -- back on the main channel after every backup refused us (2026-12-07): a quiet owner is no reason to leave
             -- it again this hour (staying beats "blocked")
@@ -886,7 +916,7 @@ function VN.BuildCore()
             -- doubt = our ping has gone unanswered for PING_EVERY s (not merely sent: one member's "we moved" pulls our
             -- check forward, and its second one must not move us before the owner could answer; Sol review 11-26)
             local pp = o and self.pinged[o]
-            local doubt = o and o ~= self.me and ((pp and pp.n > 0 and pp.first and time() - pp.first >= VN.PING_EVERY) or self:HardHostile(o))
+            local doubt = o and o ~= self.me and ((pp and not pp.offline and pp.n > 0 and pp.first and time() - pp.first >= VN.PING_EVERY) or self:HardHostile(o))
             if not (doubt and s == self.slot + 1) then   -- one voice moves us one step at most (Sol re-check)
                 self.votes = (self.votes and self.votes.h == h and self.votes.s0 == self.slot) and self.votes
                     or { h = h, s0 = self.slot, by = {} }
@@ -935,9 +965,18 @@ function VN.BuildCore()
         local name = type(base) == "string" and base ~= "" and base or type(full) == "string" and full:match("^%d+%.%s*(.+)$") or full
         return C:Ours(name)
     end
+    -- "You aren't in a party." while nobody else is in the group (2026-12-16): after a layer hop's helper leaves,
+    -- Forever keeps IsInGroup() true with 1 member for a while, and any addon's party message in that gap (DBM's
+    -- ChatThrottleLib in half the VoidDev noParty records) gets this line back. Alone = nothing to tell you; with
+    -- someone really in the group it still shows.
+    local function hideNoParty(_, _, msg)
+        if secret(msg) or type(msg) ~= "string" or not ERR_NOT_IN_GROUP or msg ~= ERR_NOT_IN_GROUP then return false end
+        return (GetNumGroupMembers and GetNumGroupMembers() or 0) < 2
+    end
     if addFilter then
         addFilter("CHAT_MSG_CHANNEL_NOTICE", hideNotice)
         addFilter("CHAT_MSG_CHANNEL_NOTICE_USER", hideNotice)
+        addFilter("CHAT_MSG_SYSTEM", hideNoParty)
     end
     local ev = CreateFrame("Frame")
     for _, e in ipairs({ "PLAYER_LOGOUT", "CHAT_MSG_ADDON", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }) do
@@ -982,6 +1021,12 @@ function VN.BuildCore()
         elseif e == "PLAYER_LOGOUT" then
             C:HandOver()
             C:Prune()
+            -- the names whispered in the last 30 s, for the next session's bounce filter (see Attach)
+            local recent, gt, now = {}, GetTime(), time()
+            for n, t in pairs(C.main.whispered or {}) do
+                if type(n) == "string" and type(t) == "number" and gt - t <= 30 then recent[n] = now - math.floor(gt - t) end
+            end
+            C.state.recentWhispers = next(recent) and recent or nil
         elseif e == "CHAT_MSG_ADDON" then
             if a1 ~= VN.PREFIX or a3 ~= "WHISPER" or type(a2) ~= "string" or secret(a2) or #a2 > 255 then return end
             local who = Net.Canon(a4)

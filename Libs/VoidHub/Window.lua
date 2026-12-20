@@ -57,6 +57,9 @@ local ADDONS = {
       desc = "A full Auction House: sell fast or for the best price, and warnings for bait listings." },
     { name = "VoidProf",       label = "Professions",   group = 3, games = "fr", cf = 1782704, icon = "Interface\\Icons\\Trade_BlackSmithing",
       desc = "The cheapest way to level a profession, from what your characters already have." },
+    -- not on CurseForge yet (cf = nil): listed only where it's installed
+    { name = "VoidCraft",      label = "Crafting",      group = 3, games = "f",  cf = nil, icon = "Interface\\Icons\\Trade_Engraving",
+      desc = "Crafting between two players: who offers crafting in Trade chat, and every recipe you know." },
     { name = "VoidGather",     label = "Gathering",     group = 3, games = "fr", cf = 1730949, icon = "Interface\\Icons\\Trade_Herbalism",
       desc = "Every ore, herb and skinning spot on your map, shared between players." },
     { name = "VoidBars",       label = "Action bars",   group = 4, games = "fr", cf = 1773764, icon = "Interface\\Icons\\INV_Misc_Gear_01",
