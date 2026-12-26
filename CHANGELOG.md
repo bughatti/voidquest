@@ -1,5 +1,8 @@
 # VoidQuest Changelog
 
+## 1.0.0 — 2026-12-26
+- **VoidQuest is now part of VoidMap.** The quest guide lives in VoidMap from VoidMap 0.5.0 on; updating VoidQuest installs VoidMap through the CurseForge app. Your saved data moves to VoidMap by itself the first time it loads. This version is a small file that only hands your data over; it runs nothing else.
+
 ## 0.3.66 — 2026-12-20
 - **WoW Forever, fixed: the LFG button's chat post shows the quest as a real link.** It sent the quest's name as plain text, so nobody could click it to see what it is. The post also names the elites you still need ("Blasted Lands: Grol the Destroyer, Lady Sevine").
 - **WoW Forever: shift-click a quest while you're typing and it goes into that text box,** in chat or in the LFG post. When you aren't typing, shift-click still shows you the way.

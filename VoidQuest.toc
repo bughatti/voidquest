@@ -1,76 +1,10 @@
 ## Interface: 120105, 16001
-## Title: |cff00c7ffVoidQuest|r
-## Notes: Quest guide that reads the game live: your campaign, your zone and the quest nearest to you (retail and WoW Forever)
+## Title: |cff00c7ffVoidQuest|r |cff8c8c9e(moved into VoidMap)|r
+## Notes: The quest guide is part of VoidMap now. This small file only keeps your old quest data (learned quest givers, settings, legacy goals) until VoidMap has taken it over.
 ## Author: Vede
-## Version: 0.3.66
+## Version: 1.0.0
 ## SavedVariables: VoidQuestDB, VoidPresenceDB
-## SavedVariablesPerCharacter: VoidQuestCharDB, VoidHubCharDB
+## SavedVariablesPerCharacter: VoidQuestCharDB
+## IconTexture: Interface\Icons\INV_Misc_Book_08
 
-VoidMove.lua
-Core.lua
-Settings.lua
-QuestSeed.lua [ExcludeLoadGameType camelot]
-ForeverQuests.lua
-ForeverRaidQuests.lua
-ForeverGearSets.lua
-ForeverBags.lua
-ForeverRewardInfo.lua
-ForeverFaction.lua
-ForeverRules.lua
-ForeverItemQuests.lua
-ForeverSeed.lua
-ForeverRep.lua
-ForeverMobs.lua
-ForeverSteps.lua
-ForeverHow.lua
-PresenceBox.lua
-WhisperNet.lua
-VoidNet.lua
-Layer.lua
-VoidLayerCore.lua
-LayerHelp.lua
-VoidSwarm.lua
-ForeverShare.lua
-QuestStarts.lua
-Minimap.lua
-AchievementTracker.lua
-WeeklyTracker.lua
-Route.lua
-CampaignGuide.lua
-ZoneGuide.lua
-LevelCoach.lua
-QuestItem.lua
-Leftovers.lua
-Chains.lua
-RewardAdvice.lua
-QuestWorth.lua
-ObjectiveRing.lua
-ObjectiveRing.xml
-GiverPins.lua
-GiverPins.xml
-Drops.lua
-Drops.xml
-MinimapHover.lua
-QuestMobs.lua
-RetailQuestMarks.lua
-MobAtlas.lua
-GroupQuestTip.lua
-ForeverZone.lua
-Companions.lua
-ForeverZone.xml
-EscortWatch.lua
-GroupUp.lua
-QuestLFG.lua
-QuestTime.lua
-ForeverAreas.lua
-Explore.lua
-RoutePlan.lua
-FastLevelData.lua
-ForeverTrainer.lua
-FastLevel.lua
-LegacyData.lua
-Legacy.lua
-QuestBook.lua
-MobLoot.lua
-VoidHubBundle.lua
-Libs\VoidHub\VoidHub.xml
+Stub.lua
