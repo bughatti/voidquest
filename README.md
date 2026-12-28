@@ -17,4 +17,4 @@ Too many separate addons doing related jobs. VoidMap now brings the world map, d
 
 ---
 
-*Part of the Void addon family by Vede · GPL-3.0 licensed · [Source & bug reports](https://github.com/bughatti/voidquest) · [VoidMap on CurseForge](https://www.curseforge.com/wow/addons/voidmap)*
+*Part of the Void addon family by Vede · GPL-3.0 licensed · [Source & bug reports](https://github.com/bughatti/voidquest) · [VoidMap on CurseForge](https://www.curseforge.com/wow/addons/voidmap) · more at [tinkerline.io](https://tinkerline.io/addons/voidmap/)*
