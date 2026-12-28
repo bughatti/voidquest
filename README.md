@@ -1,4 +1,4 @@
-# VoidQuest - Quest Guide & Quest Finder
+# VoidQuest - Quest Guide & Quest Finder (merged into VoidMap)
 
 **Works on:** WoW Midnight · WoW Forever
 
